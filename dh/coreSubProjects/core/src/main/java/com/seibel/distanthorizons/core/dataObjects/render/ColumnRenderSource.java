@@ -29,7 +29,10 @@ import com.seibel.distanthorizons.core.pos.DhSectionPos;
 import com.seibel.distanthorizons.core.dataObjects.render.columnViews.ColumnRenderView;
 import com.seibel.distanthorizons.core.util.RenderDataPointUtil;
 import com.seibel.distanthorizons.core.config.Config;
+import com.seibel.distanthorizons.core.enums.EDhArchitectureCraftShape;
+import com.seibel.distanthorizons.core.enums.EDhDirection;
 import it.unimi.dsi.fastutil.bytes.ByteArrayList;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.shorts.ShortArrayList;
 import com.seibel.distanthorizons.core.logging.DhLogger;
@@ -91,6 +94,7 @@ public class ColumnRenderSource extends AbstractPhantomArrayList
 	public final ShortArrayList texturePalette = new ShortArrayList();
 	
 	private boolean isEmpty = true;
+	private Int2ObjectOpenHashMap<RoofSurface> roofSlopes;
 	
 	
 	
@@ -142,6 +146,58 @@ public class ColumnRenderSource extends AbstractPhantomArrayList
 	
 	public long getDataPoint(int posX, int posZ, int verticalIndex) 
 	{ return this.renderDataContainer.getLong(this.getDatapointIndex(posX, posZ, verticalIndex)); }
+
+	public RoofSurface getRoofSurface(int posX, int posZ, int verticalIndex)
+	{
+		return this.roofSlopes == null ? null : this.roofSlopes.get(this.getDatapointIndex(posX, posZ, verticalIndex));
+	}
+
+	public boolean hasRoofSlopes() { return this.roofSlopes != null; }
+
+	public void setRoofSurface(int posX, int posZ, int verticalIndex, RoofSurface surface)
+	{
+		if (this.roofSlopes == null)
+		{
+			this.roofSlopes = new Int2ObjectOpenHashMap<>();
+		}
+		this.roofSlopes.put(this.getDatapointIndex(posX, posZ, verticalIndex), surface);
+	}
+
+	public static final class RoofSurface
+	{
+		public final EDhDirection lowEdge;
+		public final EDhDirection mount;
+		public final int baseColor;
+		public final int topColor;
+		public final short baseTexture;
+		public final short topTexture;
+		public final byte topMaterial;
+		public final byte emission;
+		public final EDhArchitectureCraftShape shape;
+		public final int shapeHeight;
+
+		public RoofSurface(EDhDirection lowEdge, EDhDirection mount, int baseColor, int topColor, short baseTexture, short topTexture,
+			byte topMaterial, byte emission)
+		{
+			this(lowEdge, mount, baseColor, topColor, baseTexture, topTexture, topMaterial, emission,
+				EDhArchitectureCraftShape.ROOF_TILE, 1);
+		}
+
+		public RoofSurface(EDhDirection lowEdge, EDhDirection mount, int baseColor, int topColor, short baseTexture, short topTexture,
+			byte topMaterial, byte emission, EDhArchitectureCraftShape shape, int shapeHeight)
+		{
+			this.shape = shape;
+			this.shapeHeight = shapeHeight;
+			this.lowEdge = lowEdge;
+			this.mount = mount;
+			this.baseColor = baseColor;
+			this.topColor = topColor;
+			this.baseTexture = baseTexture;
+			this.topTexture = topTexture;
+			this.topMaterial = topMaterial;
+			this.emission = emission;
+		}
+	}
 	
 	public void populateColumnView(ColumnRenderView view, int posX, int posZ) throws IllegalArgumentException
 	{
@@ -168,6 +224,7 @@ public class ColumnRenderSource extends AbstractPhantomArrayList
 			this.maxVerticalSliceCount,
 			dataOffset, voidDataOffset, 
 			this.maxVerticalSliceCount);
+		view.setArchitectureCraftShapes(this.roofSlopes);
 	}
 	
 	//endregion

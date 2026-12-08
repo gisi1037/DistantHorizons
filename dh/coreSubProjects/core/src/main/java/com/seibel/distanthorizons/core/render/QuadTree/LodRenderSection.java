@@ -60,6 +60,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class LodRenderSection implements IDebugRenderable, AutoCloseable
 {
+	private static final int MAX_ROOF_DETAIL_LEVEL = DhSectionPos.SECTION_BLOCK_DETAIL_LEVEL + 3;
 	private static final DhLogger LOGGER = new DhLoggerBuilder().build();
 	private static final IMinecraftClientWrapper MC = SingletonInjector.INSTANCE.get(IMinecraftClientWrapper.class);
 	private static final DebugWireframeHandler DEBUG_RENDERER = SingletonInjector.INSTANCE.get(DebugWireframeHandler.class);
@@ -76,6 +77,8 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 	
 	
 	private boolean renderingEnabled = false;
+	private volatile int roofSectionMask;
+	private volatile int builtRoofGeometryMask;
 	/** 
 	 * Used when a node goes out of render distance
 	 * but isn't removed from the underlying quad tree structure. <br><br>
@@ -272,7 +275,24 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 
 				// the render sources are only needed by this synchronous method,
 				// then they can be closed
-				ColumnRenderBufferBuilder.makeLodRenderData(lodQuadBuilder, thisRenderSource, this.clientLevelWrapper, adjacentRenderSections, adjIsSameDetailLevel);
+				int availableRoofs = 0;
+				if (DhSectionPos.getDetailLevel(this.pos) <= MAX_ROOF_DETAIL_LEVEL)
+				{
+					availableRoofs = thisRenderSource.hasRoofSlopes() ? 1 : 0;
+					for (EDhDirection dir : EDhDirection.CARDINAL_COMPASS)
+					{
+						ColumnRenderSource neighbor = adjacentRenderSections[dir.compassIndex];
+						if (adjIsSameDetailLevel[dir.compassIndex] && neighbor != null && neighbor.hasRoofSlopes())
+						{
+							availableRoofs |= 2 << dir.compassIndex;
+						}
+					}
+				}
+				int roofMask = this.getRoofGeometryMask(new DhBlockPos2D(MC.getPlayerBlockPos()), availableRoofs);
+				ColumnRenderBufferBuilder.makeLodRenderData(lodQuadBuilder, thisRenderSource, this.clientLevelWrapper,
+					adjacentRenderSections, adjIsSameDetailLevel, roofMask);
+				this.roofSectionMask = availableRoofs;
+				this.builtRoofGeometryMask = roofMask;
 				return lodQuadBuilder;
 			}
 			catch (Exception e)
@@ -395,6 +415,41 @@ public class LodRenderSection implements IDebugRenderable, AutoCloseable
 	//region
 	
 	public boolean canRender() { return this.renderBufferContainer != null; }
+
+	public boolean needsRoofGeometryReload(DhBlockPos2D playerPos)
+	{
+		int mask = this.roofSectionMask;
+		return mask != 0 && !this.gpuUploadInProgress() && this.gpuUploadComplete()
+			&& this.getRoofGeometryMask(playerPos, mask) != this.builtRoofGeometryMask;
+	}
+
+	private int getRoofGeometryMask(DhBlockPos2D playerPos, int availableRoofs)
+	{
+		if (availableRoofs == 0) { return 0; }
+		int radius = Config.Client.Advanced.Graphics.Quality.architectureCraftSlopeDistance.get() * LodUtil.CHUNK_WIDTH;
+		if (radius == 0)
+		{
+			return 0;
+		}
+
+		int mask = this.isInsideRoofDistance(this.pos, playerPos, radius) ? availableRoofs & 1 : 0;
+		for (EDhDirection dir : EDhDirection.CARDINAL_COMPASS)
+		{
+			int bit = 2 << dir.compassIndex;
+			if ((availableRoofs & bit) != 0 && this.isInsideRoofDistance(DhSectionPos.getAdjacentPos(this.pos, dir), playerPos, radius))
+			{
+				mask |= bit;
+			}
+		}
+		return mask;
+	}
+
+	private static boolean isInsideRoofDistance(long sectionPos, DhBlockPos2D playerPos, int radius)
+	{
+		long dx = (long) playerPos.x - DhSectionPos.getCenterBlockPosX(sectionPos);
+		long dz = (long) playerPos.z - DhSectionPos.getCenterBlockPosZ(sectionPos);
+		return dx * dx + dz * dz <= (long) radius * radius;
+	}
 	public boolean gpuUploadComplete() 
 	{ 
 		return this.renderBufferContainer != null

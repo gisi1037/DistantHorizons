@@ -94,6 +94,9 @@ public interface IChunkWrapper extends IBindable
 	
 	/** Note: don't modify this array, it will only be generated once and then shared between uses */
 	ArrayList<DhBlockPos> getWorldBlockLightPosList();
+
+	default int getBlockEmission(DhBlockPos relativePos)
+	{ return this.getBlockState(relativePos).getLightEmission(); }
 	
 	String toString();
 	
@@ -107,6 +110,10 @@ public interface IChunkWrapper extends IBindable
 	 * due to directly passing in several shared objects.
 	 */
 	IBlockStateWrapper getBlockState(int relX, int relY, int relZ, IMutableBlockPosWrapper mcBlockPos, IBlockStateWrapper guess);
+
+	/** Allows render-specific block states while keeping world queries on the real block. */
+	default IBlockStateWrapper getBlockStateForLod(int x, int y, int z, IMutableBlockPosWrapper pos, IBlockStateWrapper guess)
+	{ return this.getBlockState(x, y, z, pos, guess); }
 	
 	IMutableBlockPosWrapper getMutableBlockPosWrapper();
 	

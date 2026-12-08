@@ -58,6 +58,12 @@ public final class BufferQuad
 	public byte skyLight;
 	public byte blockLight;
 	public EDhDirection direction;
+	/** For roof quads, one bit per vertex marks Y + 1. Ordinary quads use -1. */
+	public byte roofVertexHeights = -1;
+	/** For mounted roof faces, three bits per vertex encode its unit-block corner. */
+	public short mountedRoofCorners = -1;
+	public byte textureQuarterTurns;
+	public byte packedNormal;
 	
 	public boolean hasError = false;
 	
@@ -101,6 +107,10 @@ public final class BufferQuad
 		this.skyLight = skylight;
 		this.blockLight = blockLight;
 		this.direction = direction;
+		this.roofVertexHeights = -1;
+		this.mountedRoofCorners = -1;
+		this.textureQuarterTurns = 0;
+		this.packedNormal = 0;
 		this.sortKeyEastWest = computeSortKey(direction, true);
 		this.sortKeyNorthSouth = computeSortKey(direction, false);
 	}
@@ -151,7 +161,8 @@ public final class BufferQuad
 	 */
 	public boolean tryMerge(BufferQuad quad, BufferMergeDirectionEnum mergeDirection)
 	{
-		if (quad.hasError || this.hasError)
+		if (quad.hasError || this.hasError || quad.roofVertexHeights >= 0 || this.roofVertexHeights >= 0
+			|| quad.mountedRoofCorners >= 0 || this.mountedRoofCorners >= 0)
 		{
 			return false;
 		}

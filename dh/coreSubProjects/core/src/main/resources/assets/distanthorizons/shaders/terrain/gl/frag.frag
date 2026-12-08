@@ -6,6 +6,7 @@ in vec3 vertexWorldPos;
 in vec3 vBlockPos;
 flat in uint vNormalIndex;
 flat in uint vTextureTileId;
+flat in uint vTextureQuarterTurns;
 in vec4 gl_FragCoord;
 
 out vec4 fragColor;
@@ -104,7 +105,14 @@ vec2 blockFaceUv()
     switch (vNormalIndex)
     {
         case 0u: return vec2(pos.x, 1.0 - pos.z); // down
-        case 1u: return vec2(pos.x, pos.z); // up
+        case 1u:
+            switch (vTextureQuarterTurns)
+            {
+                case 1u: return vec2(1.0 - pos.z, pos.x); // east
+                case 2u: return vec2(1.0 - pos.x, 1.0 - pos.z); // north
+                case 3u: return vec2(pos.z, 1.0 - pos.x); // west
+                default: return vec2(pos.x, pos.z); // up, south
+            }
         case 2u: return vec2(1.0 - pos.x, 1.0 - pos.y); // north
         case 3u: return vec2(pos.x, 1.0 - pos.y); // south
         case 4u: return vec2(pos.z, 1.0 - pos.y); // west

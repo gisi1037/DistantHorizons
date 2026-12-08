@@ -51,6 +51,8 @@ import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 
 #if MC_VER <= MC_1_7_10
+import net.minecraft.util.ResourceLocation;
+import java.io.InputStream;
 import net.minecraftforge.common.util.ForgeDirection;
 #elif MC_VER < MC_1_21_5
 import net.minecraft.client.renderer.block.model.BakedQuad;
@@ -118,6 +120,10 @@ public class ClientBlockStateTextureCache
 	private static final ReentrantLock BAKE_LOCK = new ReentrantLock();
 	
 	private static final ConcurrentHashMap<BlockStateWrapper, BlockFaceTexture[]> TEXTURES_BY_BLOCK_WRAPPER = new ConcurrentHashMap<>();
+
+	#if MC_VER <= MC_1_7_10
+	private static final ConcurrentHashMap<String, Byte> GLOSS_BY_SPRITE = new ConcurrentHashMap<>();
+	#endif
 	
 	/** 
 	 * can be enabled to make sure the textures are being parsed
@@ -146,7 +152,13 @@ public class ClientBlockStateTextureCache
 	}
 	
 	/** Should be called whenever MC's textures change, IE when resource packs are swapped. */
-	public static void clearCache() { TEXTURES_BY_BLOCK_WRAPPER.clear(); }
+	public static void clearCache()
+	{
+		TEXTURES_BY_BLOCK_WRAPPER.clear();
+		#if MC_VER <= MC_1_7_10
+		GLOSS_BY_SPRITE.clear();
+		#endif
+	}
 	
 	//endregion
 	
@@ -294,7 +306,9 @@ public class ClientBlockStateTextureCache
 	{
 		#if MC_VER <= MC_1_7_10
 		TextureAtlasSprite sprite = getFaceSprite(blockStateWrapper, dhDirection);
-		return bakeSpriteTexture(sprite);
+		BlockFaceTexture texture = bakeSpriteTexture(sprite);
+		return sprite == null || texture == null ? texture
+			: texture.withGloss(GLOSS_BY_SPRITE.computeIfAbsent(sprite.getIconName(), ClientBlockStateTextureCache::loadGloss));
 		
 		#else
 		
@@ -449,6 +463,41 @@ public class ClientBlockStateTextureCache
 	#endif
 	
 	/** Copies the given sprite directly, used for blocks where rasterizing model quads isn't possible. */
+	#if MC_VER <= MC_1_7_10
+	private static byte loadGloss(String spriteName)
+	{
+		ResourceLocation sprite = new ResourceLocation(spriteName);
+		String path = sprite.getResourcePath();
+		if (!path.startsWith("mcpatcher/") && !path.startsWith("optifine/")) { path = "textures/blocks/" + path; }
+		ResourceLocation specular = new ResourceLocation(sprite.getResourceDomain(), path + "_s.png");
+		try (InputStream stream = MC.getResourceManager().getResource(specular).getInputStream())
+		{
+			return averageGloss(ImageIO.read(stream));
+		}
+		catch (IOException ignored)
+		{
+			// Many sprites have no specular companion.
+			return 0;
+		}
+	}
+
+	private static byte averageGloss(BufferedImage specular)
+	{
+		if (specular == null) { return 0; }
+		long redSum = 0;
+		int width = specular.getWidth();
+		int height = specular.getHeight();
+		int[] row = new int[width];
+		for (int y = 0; y < height; y++)
+		{
+			specular.getRGB(0, y, width, 1, row, 0, width);
+			for (int pixel : row) { redSum += (pixel >>> 16) & 255; }
+		}
+		long scale = 255L * width * height;
+		return (byte) ((redSum * 31 + scale / 2) / scale);
+	}
+	#endif
+
 	private static BlockFaceTexture bakeSpriteTexture(@Nullable TextureAtlasSprite sprite)
 	{
 		if (sprite == null)

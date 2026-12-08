@@ -165,6 +165,9 @@ public class ClientApi
 	 * when shaders are disabled.
 	 */
 	private boolean irisShadersEnabledLastFrame = false;
+	private volatile boolean shaderTerrainShading;
+
+	public boolean usesShaderTerrainShading() { return this.shaderTerrainShading; }
 	
 	
 	
@@ -448,9 +451,11 @@ public class ClientApi
 					if (DelayedAccessors.IRIS != null)
 					{
 						boolean shadersActive = DelayedAccessors.IRIS.isShaderPackInUse();
-						if (this.irisShadersEnabledLastFrame != shadersActive)
+						boolean shaderTerrainShading = shadersActive && DelayedAccessors.IRIS.usesShaderTerrainShading();
+						if (this.irisShadersEnabledLastFrame != shadersActive || this.shaderTerrainShading != shaderTerrainShading)
 						{
 							this.irisShadersEnabledLastFrame = shadersActive;
+							this.shaderTerrainShading = shaderTerrainShading;
 							DhApi.Delayed.renderProxy.clearRenderDataCache();
 						}
 					}

@@ -25,6 +25,8 @@ import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiBlockTe
 import com.seibel.distanthorizons.core.util.LodUtil;
 
 import java.awt.*;
+import com.seibel.distanthorizons.core.enums.EDhArchitectureCraftShape;
+import com.seibel.distanthorizons.core.enums.EDhDirection;
 
 /** A Minecraft version independent way of handling Blocks. */
 public interface IBlockStateWrapper extends IDhApiBlockStateWrapper
@@ -34,6 +36,12 @@ public interface IBlockStateWrapper extends IDhApiBlockStateWrapper
 	//=========//
 	
 	String getSerialString();
+
+	/** World direction of the ArchitectureCraft model’s local north, or null for ordinary blocks. */
+	default EDhDirection getRoofSlope() { return null; }
+	default EDhArchitectureCraftShape getArchitectureCraftShape() { return EDhArchitectureCraftShape.ROOF_TILE; }
+	default EDhDirection getRoofMount() { return EDhDirection.UP; }
+	default IBlockStateWrapper getRoofSurfaceMaterial() { return this; }
 	
 	/**
 	 * Returning a value of 0 means the block is completely transparent. <br.
@@ -44,6 +52,9 @@ public interface IBlockStateWrapper extends IDhApiBlockStateWrapper
 	 */
 	int getOpacity();
 	
+	/** True for blocks whose native renderer draws their own surface at full brightness. */
+	default boolean isFullBright() { return false; }
+
 	int getLightEmission();
 	
 	byte getMaterialId();

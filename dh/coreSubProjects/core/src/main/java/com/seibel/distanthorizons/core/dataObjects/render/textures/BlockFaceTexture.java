@@ -42,6 +42,7 @@ public class BlockFaceTexture
 	public final int[] argbPixels;
 	
 	public final boolean uploadAsColorRatio;
+	public final byte gloss;
 	
 	
 	
@@ -70,8 +71,19 @@ public class BlockFaceTexture
 	public static BlockFaceTexture createTexture(int width, int height, int[] argbPixels)
 	{ return new BlockFaceTexture(width, height, argbPixels, true); }
 	
+	public BlockFaceTexture withGloss(byte gloss)
+	{
+		return gloss == 0 ? this : new BlockFaceTexture(this.width, this.height, this.argbPixels, this.uploadAsColorRatio, gloss);
+	}
+
 	private BlockFaceTexture(int width, int height, int[] argbPixels, boolean uploadAsColorRatio)
 	{
+		this(width, height, argbPixels, uploadAsColorRatio, (byte) 0);
+	}
+
+	private BlockFaceTexture(int width, int height, int[] argbPixels, boolean uploadAsColorRatio, byte gloss)
+	{
+		this.gloss = gloss;
 		this.width = width;
 		this.height = height;
 		this.argbPixels = argbPixels;

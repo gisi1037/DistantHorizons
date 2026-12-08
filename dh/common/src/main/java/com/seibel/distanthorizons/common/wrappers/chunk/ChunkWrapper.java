@@ -130,6 +130,8 @@ public class ChunkWrapper implements IChunkWrapper
 	
 	#if MC_VER <= MC_1_7_10
 	private final BiomeGenBase[] biomeList;
+	private final ArchitectureCraftShapeData architectureCraftShapes;
+	private final ForgeMultipartData forgeMultipart;
 	#endif
 	
 	
@@ -156,6 +158,8 @@ public class ChunkWrapper implements IChunkWrapper
 		#if MC_VER <= MC_1_7_10
 		this.chunkPos = new DhChunkPos(chunk.xPosition, chunk.zPosition);
 		this.biomeList = fillBiomeMap(chunk);
+		this.architectureCraftShapes = ArchitectureCraftShapeData.capture(chunk, wrappedLevel);
+		this.forgeMultipart = ForgeMultipartData.capture(chunk, wrappedLevel);
 		#elif MC_VER <= MC_1_21_11
 		this.chunkPos = new DhChunkPos(chunk.getPos().x, chunk.getPos().z);
 		#else
@@ -171,6 +175,8 @@ public class ChunkWrapper implements IChunkWrapper
 		this.wrappedLevel = wrappedLevel;
 		this.chunkPos = new DhChunkPos(that.chunkPos.getX(), that.chunkPos.getZ());
 		this.biomeList = that.biomeList;
+		this.architectureCraftShapes = that.architectureCraftShapes;
+		this.forgeMultipart = that.forgeMultipart;
 	}
 	#endif
 	
@@ -599,6 +605,47 @@ public class ChunkWrapper implements IChunkWrapper
 		#endif
 	}
 	
+	#if MC_VER <= MC_1_7_10
+	@Override
+	public int getBlockBiomeHashCode()
+	{
+		int hash = IChunkWrapper.super.getBlockBiomeHashCode();
+		if (this.architectureCraftShapes != null) { hash = hash * 227 + this.architectureCraftShapes.getStateHash(); }
+		if (this.forgeMultipart != null) { hash = hash * 227 + this.forgeMultipart.getStateHash(); }
+		return hash;
+	}
+
+	@Override
+	public IBlockStateWrapper getBlockStateForLod(int x, int y, int z, IMutableBlockPosWrapper pos, IBlockStateWrapper guess)
+	{
+		if (this.architectureCraftShapes != null)
+		{
+			BlockStateWrapper shape = this.architectureCraftShapes.get(this.chunk, x, y, z);
+			if (shape != null) { return shape; }
+
+		}
+		if (this.forgeMultipart != null)
+		{
+			ForgeMultipartData.Cell cell = this.forgeMultipart.get(this.chunk, x, y, z);
+			if (cell != null && cell.material != null) { return cell.material; }
+		}
+		// Tile appearance wrappers contain visual materials rather than the physical block.
+		if (guess instanceof BlockStateWrapper && ((BlockStateWrapper) guess).isTileAppearance()) { guess = null; }
+		return this.getBlockState(x, y, z, pos, guess);
+	}
+
+	@Override
+	public int getBlockEmission(DhBlockPos pos)
+	{
+		if (this.forgeMultipart != null)
+		{
+			ForgeMultipartData.Cell cell = this.forgeMultipart.get(this.chunk, pos.getX(), pos.getY(), pos.getZ());
+			if (cell != null) { return cell.light; }
+		}
+		return IChunkWrapper.super.getBlockEmission(pos);
+	}
+	#endif
+
 	@Override
 	public IMutableBlockPosWrapper getMutableBlockPosWrapper() { return MUTABLE_BLOCK_POS_WRAPPER_REF.get(); }
 	
@@ -745,6 +792,13 @@ public class ChunkWrapper implements IChunkWrapper
 		{
 			this.blockLightPosList = new ArrayList<>();
 			
+			#if MC_VER <= MC_1_7_10
+			if (this.forgeMultipart != null)
+			{
+				this.forgeMultipart.appendLightSources(this.blockLightPosList, this.chunkPos.getMinBlockX(), this.chunkPos.getMinBlockZ());
+			}
+			#endif
+
 			// 1.12.2 and older doesn't store light blocks, so we have to bruteforce it
 			#if MC_VER <= MC_1_12_2
 			for (ExtendedBlockStorage section : this.chunk.getBlockStorageArray())

@@ -189,8 +189,8 @@ public class DhLightingEngine
 							blockLightPos.mutateToChunkRelativePos(relLightBlockPos);
 							
 							// get the light
-							IBlockStateWrapper blockState = neighborChunk.getBlockState(relLightBlockPos);
-							int lightValue = blockState.getLightEmission();
+							int lightValue = neighborChunk.getBlockEmission(relLightBlockPos);
+							if (lightValue <= 0) { continue; }
 							blockLightWorldPosQueue.push(blockLightPos.getX(), blockLightPos.getY(), blockLightPos.getZ(), lightValue);
 							
 							// set the light

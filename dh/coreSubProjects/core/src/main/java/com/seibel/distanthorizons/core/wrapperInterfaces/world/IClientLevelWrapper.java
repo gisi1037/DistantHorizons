@@ -39,6 +39,8 @@ public interface IClientLevelWrapper extends ILevelWrapper
 	default int getBlockColor(DhBlockPos pos, IBiomeWrapper biome, FullDataSourceV2 fullDataSource, IBlockStateWrapper blockState) 
 	{ return this.getBlockColor(pos, biome, fullDataSource, blockState, true); }
 	int getBlockColor(DhBlockPos pos, IBiomeWrapper biome, FullDataSourceV2 fullDataSource, IBlockStateWrapper blockState, boolean allowApiOverride);
+	default int getRoofBlockColor(DhBlockPos pos, IBiomeWrapper biome, FullDataSourceV2 fullDataSource, IBlockStateWrapper blockState)
+	{ return this.getBlockColor(pos, biome, fullDataSource, blockState); }
 	/** @return -1 if there was a problem getting the color */
 	int getDirtBlockColor();
 	void clearBlockColorCache();

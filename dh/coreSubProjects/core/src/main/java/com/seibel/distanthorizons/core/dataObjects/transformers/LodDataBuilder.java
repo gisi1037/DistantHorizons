@@ -167,7 +167,7 @@ public class LodDataBuilder
 					);
 					
 					// Go up until we reach open air or the world limit
-					IBlockStateWrapper topBlockState = previousBlockState = chunkWrapper.getBlockState(relBlockX, y, relBlockZ, mcBlockPos, previousBlockState);
+					IBlockStateWrapper topBlockState = previousBlockState = chunkWrapper.getBlockStateForLod(relBlockX, y, relBlockZ, mcBlockPos, previousBlockState);
 					while (!topBlockState.isAir() 
 							&& y < exclusiveMaxBuildHeight)
 					{
@@ -176,7 +176,7 @@ public class LodDataBuilder
 							// This is necessary in some edge cases with snow layers and some other blocks that may not appear in the height map but do block light.
 							// Interestingly this doesn't appear to be the case in the DhLightingEngine, if this same logic is added there the lighting breaks for the affected blocks.
 							y++;
-							topBlockState = previousBlockState = chunkWrapper.getBlockState(relBlockX, y, relBlockZ, mcBlockPos, previousBlockState);
+							topBlockState = previousBlockState = chunkWrapper.getBlockStateForLod(relBlockX, y, relBlockZ, mcBlockPos, previousBlockState);
 						}
 						catch (Exception e)
 						{
@@ -196,13 +196,14 @@ public class LodDataBuilder
 					for (; y >= minBuildHeight; y--)
 					{
 						IBiomeWrapper newBiome = chunkWrapper.getBiome(relBlockX, y, relBlockZ);
-						IBlockStateWrapper newBlockState = previousBlockState = chunkWrapper.getBlockState(relBlockX, y, relBlockZ, mcBlockPos, previousBlockState);
+						IBlockStateWrapper newBlockState = previousBlockState = chunkWrapper.getBlockStateForLod(relBlockX, y, relBlockZ, mcBlockPos, previousBlockState);
 						byte newBlockLight = (byte) chunkWrapper.getDhBlockLight(relBlockX, y + 1, relBlockZ);
 						byte newSkyLight = (byte) chunkWrapper.getDhSkyLight(relBlockX, y + 1, relBlockZ);
 						
-						// Save the biome/block change if different from previous
-						if (!newBiome.equals(currentBiome) 
-							|| !newBlockState.equals(currentBlockState) 
+						// Keep a new span when the sampled block light changes, even for the same block state.
+						if (!newBiome.equals(currentBiome)
+							|| !newBlockState.equals(currentBlockState)
+							|| newBlockLight != blockLight
 							|| forceSingleBlock)
 						{
 							// if the previous block potentially colors this block

@@ -27,6 +27,7 @@ import com.seibel.distanthorizons.api.enums.rendering.EDhApiBlockMaterial;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiDebugRendering;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
+import com.seibel.distanthorizons.core.dataObjects.render.textures.BlockTextureRegistry;
 import com.seibel.distanthorizons.core.enums.EDhDirection;
 import com.seibel.distanthorizons.core.logging.DhLogger;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
@@ -45,6 +46,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public class LodQuadBuilder implements AutoCloseable
 {
+	private static volatile boolean packedSlopeNormals;
 	private static final DhLogger LOGGER = new DhLoggerBuilder().build();
 	private static final IMinecraftRenderWrapper MC_RENDER = SingletonInjector.INSTANCE.get(IMinecraftRenderWrapper.class);
 	
@@ -212,6 +214,39 @@ public class LodQuadBuilder implements AutoCloseable
 	}
 	
 	// XZ
+	void addRoofQuad(EDhDirection direction, short x, short y, short z, short width,
+		byte vertexHeights, int color, short textureId, byte material, byte skyLight, byte blockLight,
+		int textureQuarterTurns, EDhDirection slopeNormal)
+	{
+		BufferQuad quad = this.getOrCreateBufferQuad();
+		short secondDimension = direction == EDhDirection.UP ? width : 1;
+		quad.set(x, y, z, width, secondDimension, color, textureId, material, skyLight, blockLight, direction);
+		quad.roofVertexHeights = vertexHeights;
+		if (slopeNormal != null && width == 1) { quad.packedNormal = (byte) (slopeNormal.faceIndex + 1); }
+		quad.textureQuarterTurns = (byte) textureQuarterTurns;
+		this.opaqueQuads[direction.faceIndex].add(quad);
+	}
+
+	void addMountedRoofQuad(EDhDirection direction, short x, short y, short z, short corners,
+		int color, short textureId, byte material, byte skyLight, byte blockLight, EDhDirection slopeNormal)
+	{
+		this.addArchitectureCraftFace(direction, x, y, z, corners, color, textureId, material, skyLight, blockLight,
+			slopeNormal == null ? (byte) 0 : (byte) (slopeNormal.faceIndex + 1));
+	}
+
+	void addArchitectureCraftFace(EDhDirection direction, short x, short y, short z, short corners,
+		int color, short textureId, byte material, byte skyLight, byte blockLight, byte packedNormal)
+	{
+		BufferQuad quad = this.getOrCreateBufferQuad();
+		quad.set(x, y, z, (short) 1, (short) 1, color, textureId, material, skyLight, blockLight, direction);
+		quad.mountedRoofCorners = corners;
+		quad.packedNormal = packedNormal;
+		this.opaqueQuads[direction.faceIndex].add(quad);
+	}
+
+	/** Called by the Angelica compatibility mixin once its shader can unpack secondary normals. */
+	public static void enablePackedSlopeNormals() { packedSlopeNormals = true; }
+
 	public void addQuadUp(
 		short minX, short maxY, short minZ, 
 		short blockWidth, 
@@ -390,6 +425,16 @@ public class LodQuadBuilder implements AutoCloseable
 		short widthEastWest = quad.widthEastWest;
 		short widthNorthSouth = quad.widthNorthSouthOrHeight;
 		byte normalIndex = (byte) quad.direction.faceIndex;
+		if (packedSlopeNormals && quad.textureTileId != BlockTextureRegistry.UNTEXTURED_ID)
+		{
+			// Angelica and our native shaders agree on three direction bits followed by five gloss bits.
+			normalIndex |= (byte) (BlockTextureRegistry.INSTANCE.getTileGloss(quad.textureTileId) << 3);
+		}
+		if (packedSlopeNormals && quad.textureTileId != BlockTextureRegistry.UNTEXTURED_ID)
+		{
+			// Angelica and our native shaders agree on three direction bits followed by five gloss bits.
+			normalIndex |= (byte) (BlockTextureRegistry.INSTANCE.getTileGloss(quad.textureTileId) << 3);
+		}
 		EDhDirection.Axis axis = quad.direction.axis;
 		for (int i = 0; i < quadBase.length; i++)
 		{
@@ -426,6 +471,21 @@ public class LodQuadBuilder implements AutoCloseable
 			}
 			
 			
+			if (quad.mountedRoofCorners >= 0)
+			{
+				int corner = quad.mountedRoofCorners >>> (i * 3);
+				dx = (short) (corner & 1);
+				dy = (short) ((corner >>> 1) & 1);
+				dz = (short) ((corner >>> 2) & 1);
+				mx = my = mz = 0;
+			}
+			else if (quad.roofVertexHeights >= 0)
+			{
+				dy = (short) ((quad.roofVertexHeights >>> i) & 1);
+				// The angled top and its sides must meet at exactly the same endpoints.
+				mx = my = mz = 0;
+			}
+
 			int color = quad.color;
 			
 			// use custom side color logic for grass blocks
@@ -457,14 +517,20 @@ public class LodQuadBuilder implements AutoCloseable
 			}
 			
 			
+			byte materialAndNormal = quad.irisBlockMaterialId;
+			if (packedSlopeNormals)
+			{
+				materialAndNormal |= (byte) (quad.packedNormal << 4);
+			}
+
 			this.putVertex(bb, (short) (quad.x + dx), (short) (quad.y + dy), (short) (quad.z + dz),
 					quad.hasError ? ColorUtil.RED : color,
 					quad.hasError ? 0 : normalIndex,
-					quad.hasError ? 0 : quad.irisBlockMaterialId,
+					quad.hasError ? 0 : materialAndNormal,
 					quad.hasError ? 15 : quad.skyLight,
 					quad.hasError ? 15 : quad.blockLight,
 					quad.hasError ? 0 : quad.textureTileId,
-					mx, my, mz);
+					mx, my, mz, quad.textureQuarterTurns);
 		}
 	}
 	private void putVertex(
@@ -474,7 +540,7 @@ public class LodQuadBuilder implements AutoCloseable
 		byte normalIndex, byte irisBlockMaterialId, 
 		byte skylight, byte blocklight,
 		short textureTileId, 
-		int mx, int my, int mz)
+		int mx, int my, int mz, int textureQuarterTurns)
 	{
 		bb.putShort(x);
 		bb.putShort(y);
@@ -496,6 +562,8 @@ public class LodQuadBuilder implements AutoCloseable
 			if (my != 0) { mircoOffset |= (byte) (my > 0 ? 0b0100 : 0b1100); }
 			if (mz != 0) { mircoOffset |= (byte) (mz > 0 ? 0b010000 : 0b110000); }
 			meta |= (short) (mircoOffset << 8);
+			// The two bits above the six micro-offset bits are unused by Angelica.
+			meta |= (short) (textureQuarterTurns << 14);
 		}
 		bb.putShort(meta);
 		

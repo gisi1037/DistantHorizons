@@ -3,6 +3,7 @@ package com.seibel.distanthorizons.common.backports;
 #if MC_VER <= MC_1_7_10
 
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.seibel.distanthorizons.common.wrappers.modAccessor.IRpleCommonAccessor;
 import com.seibel.distanthorizons.core.dependencyInjection.ModAccessorInjector;
@@ -18,6 +19,8 @@ import net.minecraft.block.material.Material;
 public class FakeBlockState implements IBlockState
 {
 	private static final IRpleCommonAccessor RPLE_ACCESSOR = ModAccessorInjector.INSTANCE.get(IRpleCommonAccessor.class);
+	private static final String CAELESTIS_CLASS = "com.rwtema.extrautils.block.BlockGreenScreen";
+	private static final ConcurrentHashMap<Block, int[]> CAELESTIS_LIGHT_BY_METADATA = new ConcurrentHashMap<>();
 	
 	public final Block block;
 	public final int meta;
@@ -61,6 +64,10 @@ public class FakeBlockState implements IBlockState
 	public int getLightValue() { return getLightEmission(this.block, this.meta); }
 	public static int getLightEmission(Block block, int meta)
 	{
+		if (isFullBright(block))
+		{
+			return CAELESTIS_LIGHT_BY_METADATA.computeIfAbsent(block, FakeBlockState::sampleCaelestisEmission)[meta & 15];
+		}
 		if (RPLE_ACCESSOR != null)
 		{
 			return RPLE_ACCESSOR.getColor(block, meta);
@@ -69,6 +76,24 @@ public class FakeBlockState implements IBlockState
 		return Math.min(block.getLightValue(), LodUtil.MAX_MC_LIGHT);
 	}
 	
+	public static boolean isFullBright(Block block)
+	{
+		return CAELESTIS_CLASS.equals(block.getClass().getName());
+	}
+
+	private static int[] sampleCaelestisEmission(Block block)
+	{
+		// This block's world-aware getter only needs the metadata. Query the mod instead of duplicating its palette.
+		FakeWorld world = new FakeWorld();
+		int[] levels = new int[16];
+		for (int meta = 0; meta < levels.length; meta++)
+		{
+			world.update(null, null, 0, 0, 0, new FakeBlockState(block, meta));
+			levels[meta] = block.getLightValue(world, 0, 0, 0);
+		}
+		return levels;
+	}
+
 	public int getIdAndMeta() { return this.idAndMeta; }
 	
 	//endregion

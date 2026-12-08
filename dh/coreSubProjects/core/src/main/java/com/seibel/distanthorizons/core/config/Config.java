@@ -192,6 +192,11 @@ public class Config
 							"")
 						.build();
 					
+					public static ConfigEntry<Integer> architectureCraftSlopeDistance = new ConfigEntry.Builder<Integer>()
+						.setMinDefaultMax(0, 64, 4096)
+						.comment("Maximum distance in chunks for angled ArchitectureCraft roof geometry. Zero uses flat roof LODs.")
+						.build();
+
 					public static ConfigUISpacer qualityDropoffSpacer = new ConfigUISpacer.Builder().build();
 					
 					public static ConfigEntry<EDhApiHorizontalQuality> horizontalQuality = new ConfigEntry.Builder<EDhApiHorizontalQuality>()
@@ -321,6 +326,11 @@ public class Config
 							+ "")
 						.build();
 					
+					public static ConfigEntry<Boolean> smoothComplementaryLodTransition = new ConfigEntry.Builder<Boolean>()
+						.set(true)
+						.comment("Use finer transition dithering, reduce artificial terrain grain, and defer directional lighting to supported Complementary shader passes on Forge 1.7.10. Reload the shader pack to apply.")
+						.build();
+
 					public static ConfigEntry<EDhApiMcRenderingFadeMode> vanillaFadeMode = new ConfigEntry.Builder<EDhApiMcRenderingFadeMode>()
 						.set(EDhApiMcRenderingFadeMode.DOUBLE_PASS)
 						.comment(""

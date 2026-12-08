@@ -244,12 +244,24 @@ public class ClientBlockStateColorCache
 	//=============//
 	//region
 	
-	#if MC_VER <= MC_1_12_2
+	#if MC_VER <= MC_1_7_10
+	private final int spriteSide;
+
+	public ClientBlockStateColorCache(IBlockState blockState, IClientLevelWrapper clientLevelWrapper)
+	{
+		this(blockState, clientLevelWrapper, ForgeDirection.UP);
+	}
+
+	public ClientBlockStateColorCache(IBlockState blockState, IClientLevelWrapper clientLevelWrapper, ForgeDirection spriteSide)
+	#elif MC_VER <= MC_1_12_2
 	public ClientBlockStateColorCache(IBlockState blockState, IClientLevelWrapper clientLevelWrapper)
 	#else
 	public ClientBlockStateColorCache(BlockState blockState, IClientLevelWrapper clientLevelWrapper)
 	#endif
 	{
+		#if MC_VER <= MC_1_7_10
+		this.spriteSide = spriteSide.ordinal();
+		#endif
 		this.blockState = blockState;
 		this.blockStateWrapper = BlockStateWrapper.fromBlockState(blockState, clientLevelWrapper);
 		this.clientLevelWrapper = clientLevelWrapper;
@@ -280,7 +292,7 @@ public class ClientBlockStateColorCache
 			FakeBlockState blockState = (FakeBlockState)this.blockState; 
 
 			TextureAtlasSprite sprite = TextureAtlasSpriteWrapper.resolveFaceSprite(
-				blockState, ForgeDirection.UP.ordinal());
+				blockState, this.spriteSide);
 			if (sprite != null)
 			{
 				this.baseColor = calculateColorFromTexture(

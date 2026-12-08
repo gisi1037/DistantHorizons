@@ -22,9 +22,11 @@ package com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiBlockMaterial;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiTransparency;
 import com.seibel.distanthorizons.core.config.Config;
+import com.seibel.distanthorizons.core.dataObjects.render.ColumnRenderSource.RoofSurface;
 import com.seibel.distanthorizons.core.dataObjects.render.ColumnRenderSource;
 import com.seibel.distanthorizons.core.dataObjects.render.textures.BlockTextureRegistry;
 import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
+import com.seibel.distanthorizons.core.enums.EDhArchitectureCraftShape;
 import com.seibel.distanthorizons.core.enums.EDhDirection;
 import com.seibel.distanthorizons.core.level.IDhClientLevel;
 import com.seibel.distanthorizons.core.util.objects.pooling.PhantomArrayList.PhantomArrayListCheckout;
@@ -62,7 +64,9 @@ public class ColumnBox
 		int color, byte irisBlockMaterialId, byte skyLight, byte blockLight,
 		long topData, long bottomData, 
 		ColumnRenderView[] adjData, boolean[] isAdjDataSameDetailLevel,
-		short @Nullable [] faceTileIdsByDirectionOrdinal)
+		short @Nullable [] faceTileIdsByDirectionOrdinal,
+		@Nullable RoofSurface roof, @Nullable RoofSurface shapeAbove, @Nullable RoofSurface shapeBelow,
+		boolean renderRoofSlopes, boolean useMaterialColors)
 	{
 		//================//
 		// variable setup //
@@ -72,7 +76,23 @@ public class ColumnBox
 		short maxY = (short) (minY + yHeight);
 		short maxZ = (short) (minZ + blockWidth);
 		byte skyLightTop = skyLight;
-		byte skyLightBottom = RenderDataPointUtil.doesDataPointExist(bottomData) ? RenderDataPointUtil.getLightSky(bottomData) : LodUtil.MIN_MC_LIGHT;
+		boolean fullBrightSurface = irisBlockMaterialId == EDhApiBlockMaterial.ILLUMINATED.index
+			&& skyLight == LodUtil.MAX_MC_LIGHT && blockLight == LodUtil.MAX_MC_LIGHT;
+		boolean shaped = roof != null && renderRoofSlopes;
+		boolean roofTile = shaped && roof.shape == EDhArchitectureCraftShape.ROOF_TILE;
+		boolean bevelled = shaped && !roofTile && blockWidth == 1;
+		boolean mountedRoof = roofTile && roof.mount != EDhDirection.UP && blockWidth == 1;
+		EDhDirection roofSlope = roofTile && roof.mount == EDhDirection.UP ? roof.lowEdge : null;
+		int roofTopColor = roof != null && useMaterialColors ? roof.topColor : color;
+		short roofTopTexture = roof != null ? roof.topTexture : tryGetTextureId(faceTileIdsByDirectionOrdinal, EDhDirection.UP);
+		byte roofTopMaterial = roof != null ? roof.topMaterial : irisBlockMaterialId;
+		byte roofTopLight = roof != null ? (byte) Math.max(blockLight, roof.emission) : blockLight;
+		if (roof != null && useMaterialColors)
+		{
+			color = roof.baseColor;
+		}
+		byte skyLightBottom = fullBrightSurface ? LodUtil.MAX_MC_LIGHT
+			: RenderDataPointUtil.doesDataPointExist(bottomData) ? RenderDataPointUtil.getLightSky(bottomData) : LodUtil.MIN_MC_LIGHT;
 		
 		boolean transparencyEnabled = Config.Client.Advanced.Graphics.Quality.transparency.get() == EDhApiTransparency.COMPLETE;
 		
@@ -111,7 +131,29 @@ public class ColumnBox
 		// add top and bottom faces //
 		//==========================//
 		
-		// top face
+		if (bevelled)
+		{
+			short bevelBase = (short) Math.max(minY, maxY - roof.shapeHeight);
+			BevelledCornerGeometry.addSpan(builder, clientLevelWrapper, roof, minX, bevelBase, maxY, minZ,
+				color, roofTopColor, irisBlockMaterialId, skyLightTop, blockLight, adjData,
+				topData, shapeAbove, bottomData, shapeBelow, yHeight == maxY - bevelBase);
+			yHeight = (short) (bevelBase - minY);
+			if (yHeight == 0) { return; }
+		}
+		// The mounted wedge supplies all faces of the top block in the span.
+		else if (mountedRoof)
+		{
+			RoofSlopeGeometry.addMountedTile(builder, clientLevelWrapper, roof, minX, (short) (maxY - 1), minZ,
+				color, roofTopColor, irisBlockMaterialId, skyLightTop, blockLight);
+			if (--yHeight == 0) { return; }
+		}
+		else if (roofSlope != null)
+		{
+			RoofSlopeGeometry.addTop(builder, clientLevelWrapper, roofSlope,
+				minX, (short) (maxY - 1), minZ, blockWidth, roofTopColor,
+				roofTopTexture, roofTopMaterial, skyLightTop, roofTopLight);
+		}
+		else
 		{
 			boolean skipTop = RenderDataPointUtil.doesDataPointExist(topData)
 					&& (RenderDataPointUtil.getYMin(topData) == maxY)
@@ -122,9 +164,9 @@ public class ColumnBox
 				builder.addQuadUp(
 					minX, maxY, minZ, 
 					blockWidth, 
-					ColorUtil.applyShade(color, clientLevelWrapper.getShade(EDhDirection.UP)), tryGetTextureId(faceTileIdsByDirectionOrdinal, EDhDirection.UP),
-					irisBlockMaterialId, 
-					skyLightTop, blockLight);
+					fullBrightSurface && roof == null ? roofTopColor : ColorUtil.applyShade(roofTopColor, clientLevelWrapper.getShade(EDhDirection.UP)), roofTopTexture,
+					roofTopMaterial,
+					skyLightTop, roofTopLight);
 			}
 		}
 		
@@ -138,7 +180,8 @@ public class ColumnBox
 				builder.addQuadDown(
 					minX, minY, minZ, 
 					blockWidth, 
-					ColorUtil.applyShade(color, clientLevelWrapper.getShade(EDhDirection.DOWN)), tryGetTextureId(faceTileIdsByDirectionOrdinal, EDhDirection.DOWN), 
+					fullBrightSurface ? color : ColorUtil.applyShade(color, clientLevelWrapper.getShade(EDhDirection.DOWN)),
+					roof != null ? roof.baseTexture : tryGetTextureId(faceTileIdsByDirectionOrdinal, EDhDirection.DOWN),
 					irisBlockMaterialId, 
 					skyLightBottom, blockLight);
 			}
@@ -149,6 +192,25 @@ public class ColumnBox
 		//========================================//
 		// add North, south, east, and west faces //
 		//========================================//
+
+		if (roofSlope != null)
+		{
+			short roofBase = (short) (maxY - 1);
+			for (EDhDirection face : EDhDirection.CARDINAL_COMPASS)
+			{
+				int index = face.compassIndex;
+				RoofSlopeGeometry.addBoundary(builder, clientLevelWrapper, roofSlope, face,
+					face == EDhDirection.EAST ? maxX : minX, roofBase,
+					face == EDhDirection.SOUTH ? maxZ : minZ, blockWidth,
+					color, roof.baseTexture, irisBlockMaterialId,
+					skyLightTop, blockLight, adjData[index]);
+			}
+			// The wedge replaces the upper block. Keep normal side geometry below it.
+			if (--yHeight == 0)
+			{
+				return;
+			}
+		}
 		
 		// NORTH face
 		{
@@ -175,7 +237,7 @@ public class ColumnBox
 					adjCol, faceTileIdsByDirectionOrdinal,
 					adjSameDetailLevel, caveCullingMaxY, EDhDirection.NORTH, 
 					minX, minY, minZ, blockWidth, yHeight,
-					color, irisBlockMaterialId, blockLight);
+					color, irisBlockMaterialId, blockLight, fullBrightSurface);
 			}
 		}
 		
@@ -202,7 +264,7 @@ public class ColumnBox
 					adjCol, faceTileIdsByDirectionOrdinal,
 					adjSameDetailLevel, caveCullingMaxY, EDhDirection.SOUTH,
 					minX, minY, maxZ, blockWidth, yHeight,
-					color, irisBlockMaterialId, blockLight);
+					color, irisBlockMaterialId, blockLight, fullBrightSurface);
 			}
 		}
 		
@@ -229,7 +291,7 @@ public class ColumnBox
 					adjCol, faceTileIdsByDirectionOrdinal,
 					adjSameDetailLevel, caveCullingMaxY, EDhDirection.WEST, 
 					minX, minY, minZ, blockWidth, yHeight,
-					color, irisBlockMaterialId, blockLight);
+					color, irisBlockMaterialId, blockLight, fullBrightSurface);
 			}
 		}
 		
@@ -256,7 +318,7 @@ public class ColumnBox
 					adjCol, faceTileIdsByDirectionOrdinal,
 					adjSameDetailLevel, caveCullingMaxY, EDhDirection.EAST, 
 					maxX, minY, minZ, blockWidth, yHeight,
-					color, irisBlockMaterialId, blockLight);
+					color, irisBlockMaterialId, blockLight, fullBrightSurface);
 			}
 		}
 	}
@@ -266,7 +328,7 @@ public class ColumnBox
 		@NotNull ColumnRenderView adjColumnView, short @Nullable [] faceTileIdsByDirectionOrdinal,
 		boolean adjacentIsSameDetailLevel, int caveCullingMaxY, EDhDirection direction,
 		short x, short yMin, short z, short horizontalBlockWidth, short ySize,
-		int color, byte irisBlockMaterialId, byte blockLight)
+		int color, byte irisBlockMaterialId, byte blockLight, boolean fullBrightSurface)
 	{
 		// pooled arrays
 		LongArrayList segments = phantomArrayCheckout.getLongArray(0, 0);
@@ -279,7 +341,10 @@ public class ColumnBox
 		// no adjacent data //
 		//==================//
 		
-		color = ColorUtil.applyShade(color, clientLevelWrapper.getShade(direction));
+		if (!fullBrightSurface)
+		{
+			color = ColorUtil.applyShade(color, clientLevelWrapper.getShade(direction));
+		}
 		
 		if (adjColumnView.size == 0
 			|| RenderDataPointUtil.hasZeroHeight(adjColumnView.get(0)))
@@ -308,7 +373,7 @@ public class ColumnBox
 		int adjCount = adjColumnView.size;
 		
 		// Start with the entire range at max light
-		segments.add(YSegmentUtil.encode(yMin, yMax, LodUtil.MAX_MC_LIGHT, false));
+		segments.add(YSegmentUtil.encode(yMin, yMax, LodUtil.MAX_MC_LIGHT, blockLight, false));
 		
 		// Process each adjacent datapoint and split segments as needed
 		// (index -1 is a special case for the void datapoint)
@@ -359,6 +424,7 @@ public class ColumnBox
 			
 			byte adjSkyLight = RenderDataPointUtil.getLightSky(adjPoint);
 			byte lightToApply;
+			byte adjacentBlockLight = 0;
 			
 			if (!adjTransparent)
 			{
@@ -382,9 +448,16 @@ public class ColumnBox
 					|| RenderDataPointUtil.getLightBlock(adjPoint) != LodUtil.MIN_MC_LIGHT;
 				
 				// render the face if...
+				RoofSurface adjacentShape = adjColumnView.renderArchitectureCraftShapes
+					? adjColumnView.getArchitectureCraftShape(adjIndex) : null;
+				boolean shapeSuppliesExposedFace = adjacentShape != null
+					&& (adjacentShape.shape != EDhArchitectureCraftShape.ROOF_TILE
+						? horizontalBlockWidth == 1 : adjacentShape.mount == EDhDirection.UP);
 				boolean useAdjLighting =
 					// we're on the border... (holes can only happen on LOD borders since faces inside an LOD will always be the same detail level)
 					onBorder
+					// The roof pass emits the exposed part of the neighboring column.
+					&& !shapeSuppliesExposedFace
 					// ...this face has some sort of lighting... (0 light generally means the face is covered by other blocks)
 					&& isLit
 					// ...and is above the culling height
@@ -396,11 +469,12 @@ public class ColumnBox
 			{
 				// Adjacent is transparent, use below light
 				lightToApply = RenderDataPointUtil.getLightSky(adjBelowPoint);
+				adjacentBlockLight = getNeighborBlockLight(adjBelowPoint);
 			}
 			
 			
 			// Apply light to the range [adjMinY, adjMaxY)
-			applyLightToRangeAndPopulateNewSgements(segments, newSegments, adjMinY, adjMaxY, lightToApply, true);
+			applyLightToRangeAndPopulateNewSgements(segments, newSegments, adjMinY, adjMaxY, lightToApply, adjacentBlockLight, true);
 			{
 				// swap references so we can use the newly populated segments
 				LongArrayList temp = segments;
@@ -412,7 +486,7 @@ public class ColumnBox
 			short adjAboveMinY = RenderDataPointUtil.getYMin(adjAbovePoint);
 			if (adjMaxY < adjAboveMinY)
 			{
-				applyLightToRangeAndPopulateNewSgements(segments, newSegments, adjMaxY, adjAboveMinY, adjSkyLight, false);
+				applyLightToRangeAndPopulateNewSgements(segments, newSegments, adjMaxY, adjAboveMinY, adjSkyLight, getNeighborBlockLight(adjPoint), false);
 				{
 					LongArrayList temp = segments;
 					segments = newSegments;
@@ -435,14 +509,22 @@ public class ColumnBox
 				builder, direction,
 				x, z, horizontalBlockWidth,
 				color, tryGetTextureId(faceTileIdsByDirectionOrdinal, direction),
-				irisBlockMaterialId, blockLight,
-				YSegmentUtil.getSkyLight(segment), YSegmentUtil.isCovered(segment),
+				irisBlockMaterialId, YSegmentUtil.getBlockLight(segment),
+				fullBrightSurface && YSegmentUtil.getSkyLight(segment) >= 0 ? LodUtil.MAX_MC_LIGHT : YSegmentUtil.getSkyLight(segment),
+				YSegmentUtil.isCovered(segment),
 				inputTransparent, 
 				YSegmentUtil.getEndY(segment), YSegmentUtil.getStartY(segment)
 			);
 		}
 	}
 	
+	private static byte getNeighborBlockLight(long point)
+	{
+		// An emissive face's render light can include a full-bright boost. Only use sampled light here.
+		return RenderDataPointUtil.getBlockMaterialId(point) == EDhApiBlockMaterial.ILLUMINATED.index
+			? 0 : RenderDataPointUtil.getLightBlock(point);
+	}
+
 	/**
 	 * Apply the new light value over the given y range,
 	 * splitting segments as needed
@@ -453,7 +535,7 @@ public class ColumnBox
 	private static void applyLightToRangeAndPopulateNewSgements(
 			LongArrayList segments, LongArrayList newSegments, 
 			short rangeStart, short rangeEnd, 
-			byte newLight, boolean coversRange)
+			byte newLight, byte adjacentBlockLight, boolean coversRange)
 	{
 		// clear the pooled array that the new segments will go into
 		newSegments.clear();
@@ -464,6 +546,7 @@ public class ColumnBox
 			short endY = YSegmentUtil.getEndY(seg);
 			short startY = YSegmentUtil.getStartY(seg);
 			byte skyLight = YSegmentUtil.getSkyLight(seg);
+			byte blockLight = YSegmentUtil.getBlockLight(seg);
 			boolean covered = YSegmentUtil.isCovered(seg);
 			
 			// No overlap
@@ -479,19 +562,20 @@ public class ColumnBox
 			// Part before the range
 			if (startY < rangeStart)
 			{
-				newSegments.add(YSegmentUtil.encode(startY, rangeStart, skyLight, covered));
+				newSegments.add(YSegmentUtil.encode(startY, rangeStart, skyLight, blockLight, covered));
 			}
 			
 			// Overlapping part - take minimum light
 			short overlapStart = (short)Math.max(startY, rangeStart);
 			short overlapEnd = (short)Math.min(endY, rangeEnd);
 			byte minLight = (byte) Math.min(newLight, skyLight);
-			newSegments.add(YSegmentUtil.encode(overlapStart, overlapEnd, minLight, covered || coversRange));
+			byte maxBlockLight = (byte) Math.max(adjacentBlockLight, blockLight);
+			newSegments.add(YSegmentUtil.encode(overlapStart, overlapEnd, minLight, maxBlockLight, covered || coversRange));
 			
 			// Part after the range
 			if (endY > rangeEnd)
 			{
-				newSegments.add(YSegmentUtil.encode(rangeEnd, endY, skyLight, covered));
+				newSegments.add(YSegmentUtil.encode(rangeEnd, endY, skyLight, blockLight, covered));
 			}
 		}
 	}
@@ -580,16 +664,18 @@ public class ColumnBox
 		private static final int START_Y_OFFSET = 0;
 		private static final int END_Y_OFFSET = START_Y_OFFSET + HEIGHT_WIDTH;
 		private static final int SKY_LIGHT_OFFSET = END_Y_OFFSET + HEIGHT_WIDTH;
-		private static final int COVERED_OFFSET = SKY_LIGHT_OFFSET + SKY_LIGHT_WIDTH;
+		private static final int BLOCK_LIGHT_OFFSET = SKY_LIGHT_OFFSET + SKY_LIGHT_WIDTH;
+		private static final int COVERED_OFFSET = BLOCK_LIGHT_OFFSET + Byte.SIZE;
 		
 		
 		
-		public static long encode(short startY, short endY, byte skyLight, boolean covered)
+		public static long encode(short startY, short endY, byte skyLight, byte blockLight, boolean covered)
 		{
 			long data = 0L;
 			data |= (long) (startY & START_Y_MASK) << START_Y_OFFSET;
 			data |= (long) (endY & END_Y_MASK) << END_Y_OFFSET;
 			data |= (long) (skyLight & SKY_LIGHT_MASK) << SKY_LIGHT_OFFSET;
+			data |= (long) Byte.toUnsignedInt(blockLight) << BLOCK_LIGHT_OFFSET;
 			data |= (covered ? 1L : 0L) << COVERED_OFFSET;
 			return data;
 		}
@@ -597,6 +683,7 @@ public class ColumnBox
 		public static short getStartY(long data) { return (short) ((data >> START_Y_OFFSET) & START_Y_MASK); }
 		public static short getEndY(long data) { return (short) ((data >> END_Y_OFFSET) & END_Y_MASK); }
 		public static byte getSkyLight(long data) { return (byte) ((data >> SKY_LIGHT_OFFSET) & SKY_LIGHT_MASK); }
+		public static byte getBlockLight(long data) { return (byte) (data >> BLOCK_LIGHT_OFFSET); }
 		public static boolean isCovered(long data) { return ((data >> COVERED_OFFSET) & 1L) != 0; }
 		
 	}

@@ -13,6 +13,7 @@ out float vertexYPos;
 out vec3 vBlockPos;
 flat out uint vNormalIndex;
 flat out uint vTextureTileId;
+flat out uint vTextureQuarterTurns;
 
 uniform bool uIsWhiteWorld;
 
@@ -62,7 +63,7 @@ void main()
     vPos = vPosition; // This is so it can be passed to the fragment shader
     
     vBlockPos = vec3(vPosition.xyz);
-    vNormalIndex = irisData.y;
+    vNormalIndex = irisData.y & 7u;
     vTextureTileId = irisData.z | (irisData.w << 8u);
     
     vertexWorldPos = vPosition.xyz + uModelOffset;
@@ -70,6 +71,7 @@ void main()
     vertexYPos = vPosition.y + uWorldYOffset;
     
     uint meta = vPosition.a;
+    vTextureQuarterTurns = meta >> 14u;
     
     uint mirco = (meta & 0xFF00u) >> 8u; // mirco offset which is a xyz 2bit value
     // 0b00 = no offset

@@ -26,6 +26,9 @@ public interface IIrisAccessor extends IModAccessor
 	
 	
 	boolean isShaderPackInUse();
+
+	/** Whether the active shader's DH terrain pass supplies directional lighting. */
+	default boolean usesShaderTerrainShading() { return false; }
 	
 	boolean isRenderingShadowPass();
 	

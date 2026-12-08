@@ -28,6 +28,8 @@ import com.seibel.distanthorizons.core.dataObjects.render.ColumnRenderSource;
 import com.seibel.distanthorizons.core.dataObjects.render.textures.BlockTextureRegistry;
 import com.seibel.distanthorizons.core.dataObjects.render.columnViews.ColumnRenderView;
 import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
+import com.seibel.distanthorizons.core.enums.EDhArchitectureCraftShape;
+import com.seibel.distanthorizons.core.enums.EDhDirection;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
 import com.seibel.distanthorizons.core.pos.blockPos.DhBlockPosMutable;
 import com.seibel.distanthorizons.core.util.objects.pooling.PhantomArrayList.PhantomArrayListCheckout;
@@ -116,7 +118,12 @@ public class FullDataToRenderDataTransformer
 		final long pos = fullDataSource.getPos();
 		final byte dataDetail = fullDataSource.getDataDetailLevel();
 		
-		final int maxVertSliceCount = Config.Client.Advanced.Graphics.Quality.verticalQuality.get().calculateMaxNumberOfVerticalSlicesAtDetailLevel(fullDataSource.getDataDetailLevel());
+		boolean hasRoofSlopes = containsRoofSlopes(fullDataSource.mapping);
+		int maxVertSliceCount = Config.Client.Advanced.Graphics.Quality.verticalQuality.get().calculateMaxNumberOfVerticalSlicesAtDetailLevel(dataDetail);
+		if (dataDetail == 0 && hasRoofSlopes && maxVertSliceCount >= 16)
+		{
+			maxVertSliceCount = preserveArchitectureCraftSlices(fullDataSource, maxVertSliceCount);
+		}
 		
 		
 		
@@ -151,13 +158,99 @@ public class FullDataToRenderDataTransformer
 						columnSource, x, z,
 						// pooled references so we don't need to re-allocate/get them 4000 times per render source
 						phantomCheckout, tempExpandingColumnView, reducingList, mutableBlockPos);
+					if (hasRoofSlopes && dataColumn != null)
+					{
+						storeArchitectureCraftShapes(levelWrapper, fullDataSource, columnSource, columnArrayView,
+							dataColumn, mutableBlockPos, x, z);
+					}
 				}
 			}
 		}
 		
 		return columnSource;
 	}
-	
+
+	/** Allow a taller block-resolution structure to keep its model-bearing vertical spans. */
+	private static int preserveArchitectureCraftSlices(FullDataSourceV2 source, int configuredSlices)
+	{
+		int limit = 64;
+		int needed = configuredSlices;
+		for (int x = 0; x < FullDataSourceV2.WIDTH && needed < limit; x++)
+		{
+			for (int z = 0; z < FullDataSourceV2.WIDTH && needed < limit; z++)
+			{
+				LongArrayList column = source.getColumnAtRelPos(x, z);
+				if (column != null)
+				{
+					needed = Math.max(needed, Math.min(limit, column.size()));
+				}
+			}
+		}
+		return needed;
+	}
+
+	private static boolean containsRoofSlopes(FullDataPointIdMap mapping)
+	{
+		for (int id = 0; id < mapping.size(); id++)
+		{
+			if (mapping.getBlockStateWrapper(id).getRoofSlope() != null) { return true; }
+		}
+		return false;
+	}
+
+	private static short getRoofTexture(IBlockStateWrapper material)
+	{
+		// ArchitectureCraft uses the north sprite of the material for every roof face.
+		short id = BlockTextureRegistry.INSTANCE.getOrRegisterBlockStateSetId(material);
+		short[] textures = BlockTextureRegistry.INSTANCE.getFaceTileIds(id);
+		return textures == null ? 0 : textures[EDhDirection.NORTH.faceIndex];
+	}
+
+	private static void storeArchitectureCraftShapes(IClientLevelWrapper level, FullDataSourceV2 source,
+		ColumnRenderSource output, ColumnRenderView column, LongArrayList fullColumn, DhBlockPosMutable pos, int x, int z)
+	{
+		int fullIndex = 0;
+		int slices = source.getDataDetailLevel() == 0 ? column.size : Math.min(1, column.size);
+		for (int i = 0; i < slices; i++)
+		{
+			long surface = column.get(i);
+			if (!RenderDataPointUtil.doesDataPointExist(surface) || RenderDataPointUtil.hasZeroHeight(surface)) { break; }
+			if (RenderDataPointUtil.getAlpha(surface) < 255
+				|| RenderDataPointUtil.getBlockMaterialId(surface) == EDhApiBlockMaterial.AIR.index) { continue; }
+
+			int topY = RenderDataPointUtil.getYMax(surface);
+			while (fullIndex < fullColumn.size())
+			{
+				long candidate = fullColumn.getLong(fullIndex);
+				if (FullDataPointUtil.getBottomY(candidate) < topY) { break; }
+				fullIndex++;
+			}
+			if (fullIndex == fullColumn.size()) { break; }
+
+			long state = fullColumn.getLong(fullIndex);
+			int bottomY = FullDataPointUtil.getBottomY(state);
+			int id = FullDataPointUtil.getId(state);
+			if (bottomY + FullDataPointUtil.getHeight(state) != topY || id >= source.mapping.size()) { continue; }
+			IBlockStateWrapper base = source.mapping.getBlockStateWrapper(id);
+			EDhArchitectureCraftShape model = base.getArchitectureCraftShape();
+			if (base.getRoofSlope() == null
+				|| (source.getDataDetailLevel() != 0 && model != EDhArchitectureCraftShape.ROOF_TILE)) { continue; }
+
+			IBlockStateWrapper top = base.getRoofSurfaceMaterial();
+			IBiomeWrapper biome = source.mapping.getBiomeWrapper(id);
+			pos.setY(topY - 1 + level.getMinHeight());
+			int baseColor = level.getRoofBlockColor(pos, biome, source, base);
+			int topColor = top == base ? baseColor : level.getRoofBlockColor(pos, biome, source, top);
+			short baseTexture = output.hasTextureSetIds() ? getRoofTexture(base) : 0;
+			short topTexture = top == base || !output.hasTextureSetIds() ? baseTexture : getRoofTexture(top);
+			int height = model == EDhArchitectureCraftShape.ROOF_TILE ? 1
+				: topY - Math.max(bottomY, RenderDataPointUtil.getYMin(surface));
+			output.setRoofSurface(x, z, i, new ColumnRenderSource.RoofSurface(base.getRoofSlope(), base.getRoofMount(),
+				baseColor, topColor, baseTexture, topTexture, top.getMaterialId(), (byte) top.getLightEmission(),
+				model, height));
+		}
+	}
+
 	/** Updates the given {@link ColumnRenderView} to match the incoming Full data {@link LongArrayList} */
 	private static void updateOrReplaceRenderDataViewColumnWithFullDataColumn(
 		IClientLevelWrapper levelWrapper,
@@ -687,21 +780,30 @@ public class FullDataToRenderDataTransformer
 			// merge same-colored adjacent //
 			//=============================//
 			
-			// check if they share a top-bottom face and if they have same color
-			if (color == lastColor 
-				&& bottomY + blockHeight == lastBottom  
-				&& renderDataIndex > 0)
+			byte materialId = block.getMaterialId();
+			blockLight = Math.max(blockLight, block.getLightEmission());
+			if (block.isFullBright())
 			{
-				//replace the previous block with new bottom
-				long columnData = renderColumnData.get(renderDataIndex - 1);
-				columnData = RenderDataPointUtil.setYMin(columnData, bottomY);
-				renderColumnData.set(renderDataIndex - 1, columnData);
+				// Visual full brightness stays in render data. The propagated light uses the actual emission.
+				materialId = EDhApiBlockMaterial.ILLUMINATED.index;
+				skyLight = LodUtil.MAX_MC_LIGHT;
+				blockLight = LodUtil.MAX_MC_LIGHT;
+			}
+
+			long previous = renderDataIndex > 0 ? renderColumnData.get(renderDataIndex - 1) : RenderDataPointUtil.EMPTY_DATA;
+			boolean preservesShape = fullDataSource.getDataDetailLevel() != 0
+				|| (block.getRoofSlope() == null && (lastBlock == null || lastBlock.getRoofSlope() == null));
+			if (preservesShape && color == lastColor && bottomY + blockHeight == lastBottom && renderDataIndex > 0
+				&& RenderDataPointUtil.getBlockMaterialId(previous) == materialId
+				&& RenderDataPointUtil.getLightBlock(previous) == blockLight
+				&& RenderDataPointUtil.getLightSky(previous) == skyLight)
+			{
+				renderColumnData.set(renderDataIndex - 1, RenderDataPointUtil.setYMin(previous, bottomY));
 			}
 			else
 			{
-				// add the block
 				isColumnVoid = false;
-				long columnData = RenderDataPointUtil.createDataPoint(bottomY + blockHeight, bottomY, color, skyLight, blockLight, block.getMaterialId());
+				long columnData = RenderDataPointUtil.createDataPoint(bottomY + blockHeight, bottomY, color, skyLight, blockLight, materialId);
 				renderColumnData.set(renderDataIndex, columnData);
 				renderDataIndex++;
 			}

@@ -1,5 +1,9 @@
 package com.seibel.distanthorizons.common.wrappers.world;
 
+#if MC_VER <= MC_1_7_10
+import com.seibel.distanthorizons.core.api.internal.ClientApi;
+#endif
+
 import com.seibel.distanthorizons.api.enums.config.EDhApiLodShading;
 import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiLevelType;
 import com.seibel.distanthorizons.api.interfaces.block.IDhApiBiomeWrapper;
@@ -120,6 +124,10 @@ public class ClientLevelWrapper implements IClientLevelWrapper
 	private final ConcurrentHashMap<BlockState, ClientBlockStateColorCache> blockColorCacheByBlockState = new ConcurrentHashMap<>();
 	#endif
 
+
+	#if MC_VER <= MC_1_7_10
+	private final ConcurrentHashMap<IBlockState, ClientBlockStateColorCache> roofColorCache = new ConcurrentHashMap<>();
+	#endif
 
 	/** cached method reference to reduce GC overhead */
 	private final Function<
@@ -402,6 +410,17 @@ public class ClientLevelWrapper implements IClientLevelWrapper
 		return blockColorCache.getColor((BiomeWrapper) biome, fullDataSource, blockWorldPos, allowApiOverride);
 	}
 	
+	#if MC_VER <= MC_1_7_10
+	@Override
+	public int getRoofBlockColor(DhBlockPos pos, IBiomeWrapper biome, FullDataSourceV2 fullDataSource, IBlockStateWrapper blockState)
+	{
+		IBlockState state = ((BlockStateWrapper) blockState).blockState;
+		return this.roofColorCache.computeIfAbsent(state,
+			key -> new ClientBlockStateColorCache(key, this, net.minecraftforge.common.util.ForgeDirection.NORTH))
+			.getColor((BiomeWrapper) biome, fullDataSource, pos, true);
+	}
+	#endif
+
 	@Override
 	public int getDirtBlockColor()
 	{
@@ -413,6 +432,9 @@ public class ClientLevelWrapper implements IClientLevelWrapper
 	public void clearBlockColorCache() 
 	{
 		this.blockColorCacheByBlockState.clear();
+		#if MC_VER <= MC_1_7_10
+		this.roofColorCache.clear();
+		#endif
 	}
 	
 	private IDimensionTypeWrapper dimensionTypeWrapper = null;
@@ -763,6 +785,10 @@ public class ClientLevelWrapper implements IClientLevelWrapper
 	@Override
 	public float getShade(EDhDirection lodDirection)
 	{
+		#if MC_VER <= MC_1_7_10
+		// This shader already shades the actual face normal, including diagonal model faces.
+		if (ClientApi.INSTANCE.usesShaderTerrainShading()) { return 1.0F; }
+		#endif
 		EDhApiLodShading lodShading = Config.Client.Advanced.Graphics.Quality.lodShading.get();
 		switch (lodShading)
 		{

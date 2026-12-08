@@ -24,6 +24,7 @@ import com.seibel.distanthorizons.api.enums.config.EDhApiVerticalQuality;
 import com.seibel.distanthorizons.core.dataObjects.render.ColumnRenderSource;
 import com.seibel.distanthorizons.core.util.RenderDataPointReducingList;
 import com.seibel.distanthorizons.core.util.RenderDataPointUtil;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 
 import java.util.Arrays;
@@ -67,6 +68,8 @@ public final class ColumnRenderView implements AutoCloseable
 	 * since this column is only a single datapoint wide.
 	 */
 	public int voidDataOffset;
+	private Int2ObjectMap<ColumnRenderSource.RoofSurface> architectureCraftShapes;
+	public boolean renderArchitectureCraftShapes;
 	
 	
 	
@@ -120,6 +123,8 @@ public final class ColumnRenderView implements AutoCloseable
 		int offset, int voidDataOffset, 
 		int maxVerticalSliceCount) throws IllegalArgumentException
 	{
+		this.architectureCraftShapes = null;
+		this.renderArchitectureCraftShapes = false;
 		this.data = data;
 		this.voidData = voidData;
 		this.size = size;
@@ -138,8 +143,21 @@ public final class ColumnRenderView implements AutoCloseable
 		}
 	}
 	
+	public void setArchitectureCraftShapes(Int2ObjectMap<ColumnRenderSource.RoofSurface> shapes)
+	{
+		this.architectureCraftShapes = shapes;
+	}
+
+	public ColumnRenderSource.RoofSurface getArchitectureCraftShape(int index)
+	{
+		return this.architectureCraftShapes == null || index < 0 || index >= this.size
+			? null : this.architectureCraftShapes.get(this.dataOffset + index);
+	}
+
 	public void clear()
 	{
+		this.architectureCraftShapes = null;
+		this.renderArchitectureCraftShapes = false;
 		this.data = null;
 		this.voidData = null;
 		this.size = 0;

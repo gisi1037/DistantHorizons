@@ -14,6 +14,8 @@
   "client": [
     "IMixinChunkCache_SideFacingUnloaded",
     "MixinActiveRenderInfo",
+    "MixinAngelicaDhTerrainTransformer",
+    "MixinAngelicaTransformPatcher",
     "MixinBlock_SideFacingUnloadedChunk",
     "MixinEntityRenderer",
     "MixinFramebuffer",
@@ -22,6 +24,7 @@
     "MixinOptionsScreen",
     "MixinRenderGlobal",
     "MixinTesselator",
+    "MixinTileMultipart",
     "MixinTextureAtlasSprite",
     "MixinTextureMap"
   ]

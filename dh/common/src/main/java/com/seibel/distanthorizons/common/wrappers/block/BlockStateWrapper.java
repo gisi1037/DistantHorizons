@@ -24,6 +24,8 @@ import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiBlockSt
 import com.seibel.distanthorizons.common.wrappers.WrapperFactory;
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.config.types.ConfigEntry;
+import com.seibel.distanthorizons.core.enums.EDhArchitectureCraftShape;
+import com.seibel.distanthorizons.core.enums.EDhDirection;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
 import com.seibel.distanthorizons.coreapi.DependencyInjection.ApiEventInjector;
 import com.seibel.distanthorizons.coreapi.util.ColorUtil;
@@ -102,6 +104,13 @@ public class BlockStateWrapper implements IBlockStateWrapper
 	public static final String RESOURCE_LOCATION_SEPARATOR = ":";
 	/** example "minecraft:water_STATE_{level:0}" */
 	public static final String STATE_STRING_SEPARATOR = "_STATE_";
+	#if MC_VER <= MC_1_7_10
+	private static final String ROOF_SLOPE_SEPARATOR = "_DH-ROOF1_";
+	private static final String SHAPE_MATERIAL_SUFFIX = "_DH-ARCH_";
+	private static final String CAPTURED_ROOF_MARKER = "_DH-TILE_";
+	private static final String MULTIPART_MATERIAL_SUFFIX = "_DH-MULTIPART_";
+	private static final String ROOF_CLADDING_SEPARATOR = "_DH-CLADDING_";
+	#endif
 	
 	
 	// must be defined before AIR, otherwise a null pointer will be thrown
@@ -191,6 +200,14 @@ public class BlockStateWrapper implements IBlockStateWrapper
 	/** null if this block can't tint beacons */
 	private final Color beaconTintColor; 
 	private final Color mapColor;
+	#if MC_VER <= MC_1_7_10
+	private final boolean architectureCraftMaterial;
+	private final boolean multipartMaterial;
+	private final EDhArchitectureCraftShape architectureCraftShape;
+	private final EDhDirection roofMount;
+	private final EDhDirection roofSlope;
+	private final BlockStateWrapper roofCladding;
+	#endif
 	
 	
 	
@@ -376,7 +393,56 @@ public class BlockStateWrapper implements IBlockStateWrapper
 		}
 	}
 
-	#if MC_VER <= MC_1_12_2
+	#if MC_VER <= MC_1_7_10
+	public static BlockStateWrapper fromArchitectureCraftMaterial(BlockStateWrapper material, @Nullable BlockStateWrapper cladding,
+		@Nullable EDhDirection slope, ILevelWrapper levelWrapper)
+	{
+		return fromArchitectureCraftMaterial(material, cladding, slope, EDhDirection.UP, levelWrapper);
+	}
+
+	public static BlockStateWrapper fromArchitectureCraftMaterial(BlockStateWrapper material, @Nullable BlockStateWrapper cladding,
+		@Nullable EDhDirection slope, EDhDirection mount, ILevelWrapper levelWrapper)
+	{
+		return fromArchitectureCraftMaterial(material, cladding, slope, mount, EDhArchitectureCraftShape.ROOF_TILE, levelWrapper);
+	}
+
+	public static BlockStateWrapper fromArchitectureCraftMaterial(BlockStateWrapper material, @Nullable BlockStateWrapper cladding,
+		@Nullable EDhDirection slope, EDhDirection mount, EDhArchitectureCraftShape shape, ILevelWrapper levelWrapper)
+	{
+		if (material.isAir()) { return AIR; }
+		String key = architectureCraftSerial(material.getSerialString(), slope, mount, cladding, shape);
+		return WRAPPER_BY_RESOURCE_LOCATION.computeIfAbsent(key,
+			ignored -> new BlockStateWrapper(material.blockState, levelWrapper, null, true, false, slope, mount, cladding, shape));
+	}
+
+	public static BlockStateWrapper fromMultipartMaterial(BlockStateWrapper material, ILevelWrapper levelWrapper)
+	{
+		if (material.isAir()) { return AIR; }
+		String key = material.getSerialString() + MULTIPART_MATERIAL_SUFFIX;
+		return WRAPPER_BY_RESOURCE_LOCATION.computeIfAbsent(key,
+			ignored -> new BlockStateWrapper(material.blockState, levelWrapper, null, false, true, null, EDhDirection.UP, null, EDhArchitectureCraftShape.ROOF_TILE));
+	}
+
+	private static String architectureCraftSerial(String material, @Nullable EDhDirection slope,
+		EDhDirection mount, @Nullable BlockStateWrapper cladding, EDhArchitectureCraftShape shape)
+	{
+		if (slope == null) { return material + SHAPE_MATERIAL_SUFFIX; }
+		String serial = material + ROOF_SLOPE_SEPARATOR + slope.name + CAPTURED_ROOF_MARKER;
+		if (mount != EDhDirection.UP || shape != EDhArchitectureCraftShape.ROOF_TILE) { serial += mount.name; }
+		if (shape != EDhArchitectureCraftShape.ROOF_TILE) { serial += "/" + shape.name(); }
+		return cladding == null ? serial : serial + ROOF_CLADDING_SEPARATOR + cladding.getSerialString();
+	}
+
+	private BlockStateWrapper(@Nullable IBlockState blockState, ILevelWrapper levelWrapper, @Nullable DhApiBlockStateWrapperCreatedEvent.EventParam overrideEventParam)
+	{
+		this(blockState, levelWrapper, overrideEventParam, false, false, null, EDhDirection.UP, null, EDhArchitectureCraftShape.ROOF_TILE);
+	}
+
+	private BlockStateWrapper(@Nullable IBlockState blockState, ILevelWrapper levelWrapper,
+		@Nullable DhApiBlockStateWrapperCreatedEvent.EventParam overrideEventParam,
+		boolean architectureCraftMaterial, boolean multipartMaterial, @Nullable EDhDirection roofSlope,
+		EDhDirection roofMount, @Nullable BlockStateWrapper roofCladding, EDhArchitectureCraftShape shape)
+	#elif MC_VER <= MC_1_12_2
 	private BlockStateWrapper(@Nullable IBlockState blockState, ILevelWrapper levelWrapper, @Nullable DhApiBlockStateWrapperCreatedEvent.EventParam overrideEventParam)
 	#else
 	private BlockStateWrapper(@Nullable BlockState blockState, ILevelWrapper levelWrapper, @Nullable DhApiBlockStateWrapperCreatedEvent.EventParam overrideEventParam)
@@ -396,8 +462,24 @@ public class BlockStateWrapper implements IBlockStateWrapper
 		}
 		#endif
 		this.serialString = serialize(blockState, levelWrapper);
-		this.hashCode = Objects.hash(this.serialString);
 		String lowerCaseSerial = this.serialString.toLowerCase();
+		#if MC_VER <= MC_1_7_10
+		this.architectureCraftMaterial = architectureCraftMaterial;
+		this.multipartMaterial = multipartMaterial;
+		this.architectureCraftShape = shape;
+		this.roofMount = roofMount;
+		this.roofSlope = roofSlope;
+		this.roofCladding = roofCladding;
+		if (architectureCraftMaterial)
+		{
+			this.serialString = architectureCraftSerial(this.serialString, roofSlope, roofMount, roofCladding, shape);
+		}
+		else if (multipartMaterial)
+		{
+			this.serialString += MULTIPART_MATERIAL_SUFFIX;
+		}
+		#endif
+		this.hashCode = Objects.hash(this.serialString);
 		
 		
 		
@@ -1394,10 +1476,40 @@ public class BlockStateWrapper implements IBlockStateWrapper
 	//region
 	
 	@Override
-	public int getOpacity() { return this.opacity; }
+	public int getOpacity()
+	{
+		#if MC_VER <= MC_1_7_10
+		// A roof tile must not act like its full-block material during occlusion culling.
+		if (this.isTileAppearance()) { return LodUtil.BLOCK_FULLY_TRANSPARENT; }
+		#endif
+		return this.opacity;
+	}
+
+	#if MC_VER <= MC_1_7_10
+	public boolean isArchitectureCraftMaterial() { return this.architectureCraftMaterial; }
+	public boolean isTileAppearance() { return this.architectureCraftMaterial || this.multipartMaterial; }
+	@Override public EDhArchitectureCraftShape getArchitectureCraftShape() { return this.architectureCraftShape; }
+	@Override public EDhDirection getRoofMount() { return this.roofMount; }
+	@Override public EDhDirection getRoofSlope() { return this.roofSlope; }
+	@Override public IBlockStateWrapper getRoofSurfaceMaterial() { return this.roofCladding == null ? this : this.roofCladding; }
+	#endif
 	
+	#if MC_VER <= MC_1_7_10
 	@Override
-	public int getLightEmission() { return getLightEmission(this.blockState); }
+	public boolean isFullBright()
+	{
+		return !this.multipartMaterial && this.blockState != null && FakeBlockState.isFullBright(this.blockState.getBlock());
+	}
+	#endif
+
+	@Override
+	public int getLightEmission()
+	{
+		#if MC_VER <= MC_1_7_10
+		if (this.multipartMaterial) { return 0; }
+		#endif
+		return getLightEmission(this.blockState);
+	}
 	#if MC_VER <= MC_1_12_2
 	public static int getLightEmission(IBlockState blockState)
 	#else
@@ -1468,7 +1580,16 @@ public class BlockStateWrapper implements IBlockStateWrapper
 	@Override public Color getMapColor() { return this.mapColor; }
 	@Override public Color getBeaconTintColor() { return this.beaconTintColor; }
 	
-	@Override public byte getMaterialId() { return this.blockMaterialId; }
+	@Override public byte getMaterialId()
+	{
+		#if MC_VER <= MC_1_7_10
+		if (this.multipartMaterial && this.blockMaterialId == EDhApiBlockMaterial.ILLUMINATED.index)
+		{
+			return EDhApiBlockMaterial.UNKNOWN.index;
+		}
+		#endif
+		return this.blockMaterialId;
+	}
 	
 	//endregion
 	
@@ -1556,6 +1677,68 @@ public class BlockStateWrapper implements IBlockStateWrapper
 	/** will only work if a level is currently loaded */
 	public static BlockStateWrapper deserialize(String resourceStateString, ILevelWrapper levelWrapper) throws IOException
 	{
+		#if MC_VER <= MC_1_7_10
+		if (resourceStateString.endsWith(MULTIPART_MATERIAL_SUFFIX))
+		{
+			BlockStateWrapper material = deserialize(resourceStateString.substring(0,
+				resourceStateString.length() - MULTIPART_MATERIAL_SUFFIX.length()), levelWrapper);
+			return fromMultipartMaterial(material, levelWrapper);
+		}
+		if (resourceStateString.endsWith(SHAPE_MATERIAL_SUFFIX))
+		{
+			BlockStateWrapper material = deserialize(resourceStateString.substring(0, resourceStateString.length() - SHAPE_MATERIAL_SUFFIX.length()), levelWrapper);
+			return fromArchitectureCraftMaterial(material, null, null, levelWrapper);
+		}
+		int roofSeparator = resourceStateString.indexOf(ROOF_SLOPE_SEPARATOR);
+		if (roofSeparator > 0)
+		{
+			BlockStateWrapper material = deserialize(resourceStateString.substring(0, roofSeparator), levelWrapper);
+			int directionStart = roofSeparator + ROOF_SLOPE_SEPARATOR.length();
+			int claddingSeparator = resourceStateString.indexOf(ROOF_CLADDING_SEPARATOR, directionStart);
+			int capturedMarker = resourceStateString.indexOf(CAPTURED_ROOF_MARKER, directionStart);
+			if (capturedMarker < 0 && resourceStateString.equals("minecraft:planks_DH-ROOF1_north"))
+			{
+				// An initial, uninitialized client tile used to be saved as a north-facing oak roof.
+				return fromArchitectureCraftMaterial(material, null, null, levelWrapper);
+			}
+			int directionEnd = capturedMarker >= 0 ? capturedMarker
+				: claddingSeparator >= 0 ? claddingSeparator : resourceStateString.length();
+			String direction = resourceStateString.substring(directionStart, directionEnd);
+			EDhDirection mount = EDhDirection.UP;
+			EDhArchitectureCraftShape shape = EDhArchitectureCraftShape.ROOF_TILE;
+			if (capturedMarker >= 0)
+			{
+				String mountName = resourceStateString.substring(capturedMarker + CAPTURED_ROOF_MARKER.length(),
+					claddingSeparator < 0 ? resourceStateString.length() : claddingSeparator);
+				int shapeSeparator = mountName.indexOf('/');
+				if (shapeSeparator >= 0)
+				{
+					try { shape = EDhArchitectureCraftShape.valueOf(mountName.substring(shapeSeparator + 1)); }
+					catch (IllegalArgumentException ignored) { return material; }
+					mountName = mountName.substring(0, shapeSeparator);
+				}
+				for (EDhDirection candidate : EDhDirection.ALL)
+				{
+					if (candidate.name.equals(mountName)) { mount = candidate; break; }
+				}
+			}
+			for (EDhDirection candidate : EDhDirection.ALL)
+			{
+				if (candidate.axis != mount.axis && candidate.name.equals(direction))
+				{
+					BlockStateWrapper cladding = null;
+					if (claddingSeparator >= 0)
+					{
+						String claddingSerial = resourceStateString.substring(claddingSeparator + ROOF_CLADDING_SEPARATOR.length());
+						cladding = deserializeOrDefault(claddingSerial, levelWrapper);
+						if (cladding.isAir()) { cladding = null; }
+					}
+					return fromArchitectureCraftMaterial(material, cladding, candidate, mount, shape, levelWrapper);
+				}
+			}
+			return material;
+		}
+		#endif
 		// we need the final string for the concurrent hash map later
 		final String finalResourceStateString = resourceStateString;
 		

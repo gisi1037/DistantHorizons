@@ -69,6 +69,10 @@ public class BlockTextureRegistry
 	
 	/** indexed by tile id, holds the ratio-encoded RGBA pixels ready for GPU upload */
 	private final ArrayList<byte[]> tilePixelsById = new ArrayList<>();
+	private volatile byte[] glossByTileId = new byte[MAX_TILE_COUNT];
+
+	/** Five-bit average perceptual smoothness for an atlas tile. */
+	public byte getTileGloss(short tileId) { return this.glossByTileId[Short.toUnsignedInt(tileId)]; }
 	/** used to dedupe tiles so block faces sharing a texture share a tile */
 	private final HashMap<TileKey, Short> tileIdByContent = new HashMap<>();
 	/** tiles that haven't been uploaded to the GPU yet, drained by the render thread */
@@ -221,10 +225,12 @@ public class BlockTextureRegistry
 		byte[] ratioPixels = convertColorsToDifferenceRatios(faceTexture);
 		if (ratioPixels == null)
 		{
-			return UNTEXTURED_ID;
+			if (faceTexture.gloss == 0) { return UNTEXTURED_ID; }
+			// Uniform-color tiles can still have a specular map.
+			ratioPixels = this.tilePixelsById.get(UNTEXTURED_ID);
 		}
 		
-		TileKey key = new TileKey(ratioPixels);
+		TileKey key = new TileKey(ratioPixels, faceTexture.gloss);
 		Short existingId = this.tileIdByContent.get(key);
 		if (existingId != null)
 		{
@@ -238,6 +244,7 @@ public class BlockTextureRegistry
 		
 		short newId = (short) this.tilePixelsById.size();
 		this.tilePixelsById.add(ratioPixels);
+		this.glossByTileId[Short.toUnsignedInt(newId)] = faceTexture.gloss;
 		this.tileIdByContent.put(key, newId);
 		return newId;
 	}
@@ -386,6 +393,7 @@ public class BlockTextureRegistry
 		this.faceTileIdsBySetId.add(flatSet);
 		
 		this.tileIdByContent.clear();
+		this.glossByTileId = new byte[MAX_TILE_COUNT];
 		byte[] flatTile = this.tilePixelsById.get(UNTEXTURED_ID);
 		this.tilePixelsById.clear();
 		this.tilePixelsById.add(flatTile);
@@ -411,12 +419,14 @@ public class BlockTextureRegistry
 	private static class TileKey
 	{
 		private final byte[] pixels;
+		private final byte gloss;
 		private final int hash;
 		
-		public TileKey(byte[] pixels)
+		public TileKey(byte[] pixels, byte gloss)
 		{
 			this.pixels = pixels;
-			this.hash = Arrays.hashCode(pixels);
+			this.gloss = gloss;
+			this.hash = Arrays.hashCode(pixels) * 31 + gloss;
 		}
 		
 		@Override
@@ -435,7 +445,8 @@ public class BlockTextureRegistry
 				return false; 
 			}
 			
-			return Arrays.equals(this.pixels, ((TileKey) obj).pixels);
+			TileKey other = (TileKey) obj;
+			return this.gloss == other.gloss && Arrays.equals(this.pixels, other.pixels);
 		}
 		
 	}

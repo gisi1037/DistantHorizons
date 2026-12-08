@@ -608,6 +608,10 @@ public class LodQuadTree extends QuadTree<LodRenderSection> implements IDebugRen
 		//region
 		
 		// load every node for rendering
+		if (renderSection.needsRoofGeometryReload(playerPos))
+		{
+			this.sectionsToReload.add(renderSection.pos);
+		}
 		if (!renderSection.gpuUploadInProgress()
 			&& !renderSection.gpuUploadComplete())
 		{

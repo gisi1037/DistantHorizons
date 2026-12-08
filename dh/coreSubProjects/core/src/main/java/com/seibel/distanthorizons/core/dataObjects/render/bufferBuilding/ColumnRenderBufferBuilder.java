@@ -57,7 +57,7 @@ public class ColumnRenderBufferBuilder
 	
 	public static void makeLodRenderData(
 			LodQuadBuilder quadBuilder, ColumnRenderSource renderSource, IClientLevelWrapper clientLevelWrapper,
-			ColumnRenderSource[] adjRegions, boolean[] isSameDetailLevel)
+			ColumnRenderSource[] adjRegions, boolean[] isSameDetailLevel, int roofMask)
 	{
 		//=============//
 		// debug check //
@@ -95,6 +95,7 @@ public class ColumnRenderBufferBuilder
 			ColumnRenderView westAdjView = ColumnRenderView.getPooled())
 		{
 			ColumnRenderView[] adjColumnViews = new ColumnRenderView[EDhDirection.CARDINAL_COMPASS.length];
+			boolean renderRoofSlopes = (roofMask & 1) != 0;
 			adjColumnViews[EDhDirection.NORTH.compassIndex] = northAdjView;
 			adjColumnViews[EDhDirection.SOUTH.compassIndex] = southAdjView;
 			adjColumnViews[EDhDirection.EAST.compassIndex] = eastAdjView;
@@ -227,6 +228,10 @@ public class ColumnRenderBufferBuilder
 							}
 							
 							adjRenderSource.populateColumnView(adjColumnViews[direction.compassIndex], xAdj, zAdj);
+							boolean adjacentSlopesEnabled = adjRenderSource == renderSource
+								? renderRoofSlopes : (roofMask & (2 << direction.compassIndex)) != 0;
+							adjColumnViews[direction.compassIndex].renderArchitectureCraftShapes =
+								adjacentSlopesEnabled && adjDetailLevel == thisDetailLevel;
 						}
 						catch (RuntimeException e)
 						{
@@ -284,6 +289,9 @@ public class ColumnRenderBufferBuilder
 							clientLevelWrapper, phantomArrayCheckout,
 							data, topDataPoint, bottomDataPoint,
 							adjColumnViews, isSameDetailLevel, faceTileIdsByDirectionOrdinal,
+							columnRenderData.getArchitectureCraftShape(i),
+							i > 0 ? columnRenderData.getArchitectureCraftShape(i - 1) : null,
+							columnRenderData.getArchitectureCraftShape(i + 1), renderRoofSlopes,
 							thisDetailLevel, relX, relZ,
 							quadBuilder);
 					}
@@ -297,6 +305,8 @@ public class ColumnRenderBufferBuilder
 			IClientLevelWrapper clientLevelWrapper, PhantomArrayListCheckout phantomArrayCheckout,
 			long renderData, long topRenderData, long bottomRenderData, 
 			ColumnRenderView[] adjColumnViews, boolean[] isSameDetailLevel, short @Nullable [] faceTileIdsByDirectionOrdinal,
+			@Nullable ColumnRenderSource.RoofSurface roof, @Nullable ColumnRenderSource.RoofSurface shapeAbove,
+			@Nullable ColumnRenderSource.RoofSurface shapeBelow, boolean renderRoofSlopes,
 			byte detailLevel, int renderSourceOffsetPosX, int renderSourceOffsetPosZ, 
 			LodQuadBuilder quadBuilder)
 	{
@@ -428,7 +438,7 @@ public class ColumnRenderBufferBuilder
 			RenderDataPointUtil.getLightSky(renderData),
 			fullBright ? LodUtil.MAX_MC_LIGHT : RenderDataPointUtil.getLightBlock(renderData),
 			topRenderData, bottomRenderData, adjColumnViews, isSameDetailLevel,
-			faceTileIdsByDirectionOrdinal);
+			faceTileIdsByDirectionOrdinal, roof, shapeAbove, shapeBelow, renderRoofSlopes, debugging == EDhApiDebugRendering.OFF);
 	}
 	
 }

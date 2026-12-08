@@ -7,6 +7,15 @@ import com.seibel.distanthorizons.core.wrapperInterfaces.modAccessor.IIrisAccess
 
 public class IrisAccessor implements IIrisAccessor 
 {
+    private static volatile int directionalShaderPackId = -1;
+
+    public static void markShaderTerrainShading() { directionalShaderPackId = Iris.getShaderPackLoadId(); }
+
+    @Override
+    public boolean usesShaderTerrainShading()
+    {
+        return directionalShaderPackId == Iris.getShaderPackLoadId();
+    }
 
     @Override
     public String getModName() { return Iris.MODNAME; }

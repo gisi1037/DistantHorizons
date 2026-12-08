@@ -1,0 +1,46 @@
+{
+    "version": "2.0.0",
+    "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+            "JAVA_HOME": "C:\\Program Files\\Java\\jdk-25"
+        }
+    },
+    "tasks": [
+        {
+            "label": "DH: Build Forge 1.7.10",
+            "type": "process",
+            "command": "cmd.exe",
+            "args": ["/d", "/c", "gradlew.bat", "build", "--console=plain", "--stacktrace"],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "DH: Compile Forge 1.7.10",
+            "type": "process",
+            "command": "cmd.exe",
+            "args": ["/d", "/c", "gradlew.bat", "-p", "dh", "-PmcVer=1.7.10", ":forge17:compileJava", "--console=plain"],
+            "problemMatcher": []
+        },
+        {
+            "label": "DH: Package Forge 1.7.10",
+            "type": "process",
+            "command": "cmd.exe",
+            "args": ["/d", "/c", "gradlew.bat", "assemble", "--console=plain"],
+            "problemMatcher": []
+        },
+        {
+            "label": "DH: Rebuild Minecraft Mappings",
+            "type": "process",
+            "command": "cmd.exe",
+            "args": [
+                "/d", "/c", "gradlew.bat", "build", "--refresh-dependencies",
+                "--no-parallel", "--console=plain", "--stacktrace"
+            ],
+            "problemMatcher": []
+        }
+    ]
+}

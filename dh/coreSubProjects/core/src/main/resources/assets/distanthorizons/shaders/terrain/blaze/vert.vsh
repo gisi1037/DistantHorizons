@@ -16,6 +16,7 @@ layout(location = 2) out vec3 vertexWorldPos;
 layout(location = 3) out vec3 vBlockPos;
 layout(location = 4) flat out uint vNormalIndex;
 layout(location = 5) flat out uint vTextureTileId;
+layout(location = 7) flat out uint vTextureQuarterTurns;
 
 layout (std140) uniform vertUniqueUniformBlock
 {
@@ -65,11 +66,12 @@ void main()
 {
     vec3 vPosition = vPositionAndMeta.xyz;
     uint meta = vPositionAndMeta.w;
+    vTextureQuarterTurns = meta >> 14u;
     
     vPos = vPosition; // This is so it can be passed to the fragment shader
     
     vBlockPos = vec3(vPosition.xyz);
-    vNormalIndex = uint(irisNormal);
+    vNormalIndex = irisNormal & 7u;
     vTextureTileId = textureTile;
     
     ivec3 relOffset = uModelOffset - uCorseCameraPos; // ints needed for extreme (10 million +) distances

@@ -73,9 +73,25 @@ gtnh-dh/
 
 ## Build
 
+Run the Gradle wrapper with JDK 25. The first build downloads Gradle and its
+dependencies.
+
 ```bash
 ./gradlew build          # jars land in build/libs
 ```
+
+On Windows, open the DistantHorizons checkout in VS Code and press **Ctrl+Shift+B**
+for the full Forge 1.7.10 build. **Tasks: Run Task** also lists **DH: Compile
+Forge 1.7.10** for a quick compile and **DH: Package Forge 1.7.10** to produce the
+JARs in `build/libs` without running checks. These tasks use
+`C:\Program Files\Java\jdk-25` as `JAVA_HOME`.
+
+If a build leaves incomplete Unimined remapped JARs, run **DH: Rebuild Minecraft
+Mappings** after the other builds finish. This refreshes the Forge 1.7.10
+remapping cache and checks for dependency updates before running the full build.
+If Unimined reports that a Forge JAR cannot be written on Windows, set
+`GRADLE_USER_HOME` to a short, writable path before running the task. Restart VS
+Code after changing the environment variable.
 
 ## Working on a fix
 

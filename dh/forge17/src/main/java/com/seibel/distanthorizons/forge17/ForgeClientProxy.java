@@ -17,6 +17,10 @@ package com.seibel.distanthorizons.forge17;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.shader.Framebuffer;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
@@ -41,6 +45,9 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.InputEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
  * This handles all events sent to the client.
  */
@@ -49,6 +56,20 @@ public class ForgeClientProxy implements AbstractModInitializer.IEventProxy
 
     private static final IMinecraftClientWrapper MC = SingletonInjector.INSTANCE.get(IMinecraftClientWrapper.class);
     private static final DhLogger LOGGER = new DhLoggerBuilder().build();
+    private static final Map<ChunkCoordIntPair, PendingChunk> PENDING_CHUNKS = new ConcurrentHashMap<>();
+    private static volatile long clientTick;
+
+    private static final class PendingChunk
+    {
+        final World world;
+        final long readyTick;
+
+        PendingChunk(World world)
+        {
+            this.world = world;
+            this.readyTick = clientTick + 2;
+        }
+    }
 	
 	
 	//=======//
@@ -116,16 +137,61 @@ public class ForgeClientProxy implements AbstractModInitializer.IEventProxy
 			return;
 		}
 		
-		ILevelWrapper wrappedLevel = ProxyUtil.getLevelWrapper(level);
-		ChunkWrapper chunkWrapper = new ChunkWrapper(chunk, wrappedLevel);
-		if (!ChunkWrapper.canSaveChunk(chunk))
+		PENDING_CHUNKS.put(new ChunkCoordIntPair(chunk.xPosition, chunk.zPosition), new PendingChunk(level));
+	}
+
+	/** Dedicated servers send shape data in tile packets after the initial chunk payload. */
+	public static void onArchitectureCraftTileUpdated(S35PacketUpdateTileEntity packet)
+	{
+		NBTTagCompound tag = packet.getNbtCompound();
+		World world = Minecraft.getMinecraft().theWorld;
+		if (world != null && MC.clientConnectedToDedicatedServer() && tag != null
+			&& tag.hasKey("Shape") && tag.hasKey("BaseName"))
 		{
-			LOGGER.info(
-				"Skipping client chunk update for not-ready chunk [" + chunk.xPosition + "," + chunk.zPosition + "].");
+			PENDING_CHUNKS.put(new ChunkCoordIntPair(packet.getX() >> 4, packet.getZ() >> 4), new PendingChunk(world));
+		}
+	}
+
+	public static void onMultipartUpdated(TileEntity tile)
+	{
+		World world = tile.getWorld();
+		if (world != null && world.isRemote && MC.clientConnectedToDedicatedServer())
+		{
+			PENDING_CHUNKS.put(new ChunkCoordIntPair(tile.xCoord >> 4, tile.zCoord >> 4), new PendingChunk(world));
+		}
+	}
+
+	@SubscribeEvent
+	public void flushClientChunkUpdates(TickEvent.ClientTickEvent event)
+	{
+		if (event.phase != TickEvent.Phase.END)
+		{
 			return;
 		}
-		
-		SharedApi.INSTANCE.applyChunkUpdate(chunkWrapper, wrappedLevel, true);
+		clientTick++;
+		World currentWorld = Minecraft.getMinecraft().theWorld;
+		ILevelWrapper level = currentWorld == null || PENDING_CHUNKS.isEmpty() ? null : ProxyUtil.getLevelWrapper(currentWorld);
+		for (Map.Entry<ChunkCoordIntPair, PendingChunk> entry : PENDING_CHUNKS.entrySet())
+		{
+			ChunkCoordIntPair pos = entry.getKey();
+			PendingChunk pending = entry.getValue();
+			if (level == null || pending.world != currentWorld
+				|| !currentWorld.getChunkProvider().chunkExists(pos.chunkXPos, pos.chunkZPos))
+			{
+				PENDING_CHUNKS.remove(pos, pending);
+				continue;
+			}
+			if (clientTick < pending.readyTick || SharedApi.isChunkAtChunkPosAlreadyUpdating(level, pos.chunkXPos, pos.chunkZPos))
+			{
+				// DH ignores duplicate queued chunks. Keep the latest update until it can be accepted.
+				continue;
+			}
+			Chunk chunk = currentWorld.getChunkFromChunkCoords(pos.chunkXPos, pos.chunkZPos);
+			if (ChunkWrapper.canSaveChunk(chunk) && PENDING_CHUNKS.remove(pos, pending))
+			{
+				SharedApi.INSTANCE.applyChunkUpdate(new ChunkWrapper(chunk, level), level, true);
+			}
+		}
 	}
 	
 	//endregion
